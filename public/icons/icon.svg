@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a63ad"/><stop offset="1" stop-color="#173f75"/></linearGradient>
+    <linearGradient id="apple" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f05a4f"/><stop offset="1" stop-color="#c62f2a"/></linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <!-- open book -->
+  <path d="M256 214c-46-30-108-38-164-28v206c56-10 118-2 164 28z" fill="#ffffff"/>
+  <path d="M256 214c46-30 108-38 164-28v206c-56-10-118-2-164 28z" fill="#e3ecf8"/>
+  <path d="M256 214v206" stroke="#173f75" stroke-width="6" stroke-linecap="round"/>
+  <g stroke="#a9bfdc" stroke-width="9" stroke-linecap="round" fill="none">
+    <path d="M124 248c34-5 70-1 100 12M124 288c34-5 70-1 100 12M124 328c34-5 70-1 100 12"/>
+    <path d="M388 248c-34-5-70-1-100 12M388 288c-34-5-70-1-100 12M388 328c-34-5-70-1-100 12"/>
+  </g>
+  <!-- apple -->
+  <path d="M256 112c-14-14-58-22-76 14-16 32 6 76 34 82 14 3 28-4 42-4s28 7 42 4c28-6 50-50 34-82-18-36-62-28-76-14z" fill="url(#apple)"/>
+  <path d="M256 114c0-18 4-32 14-44" stroke="#6b3e1f" stroke-width="10" stroke-linecap="round" fill="none"/>
+  <path d="M268 84c14-22 40-26 58-18-8 22-34 32-58 18z" fill="#3fa34d"/>
+  <ellipse cx="214" cy="140" rx="10" ry="18" fill="#ffffff" opacity=".35" transform="rotate(-25 214 140)"/>
+</svg>

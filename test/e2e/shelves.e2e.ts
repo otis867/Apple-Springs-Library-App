@@ -1,0 +1,170 @@
+// Browser test for filling shelves in Quick add: first shelf, scan, “already in the library” question, next shelf.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import { chromium, type Browser, type Page } from 'playwright';
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'asl-e2e-shelves-'));
+process.env.DATA_DIR = tmp;
+process.env.BACKUP_KEY_FILE = path.join(tmp, 'keys', 'backup.key');
+process.env.OPENLIBRARY_BASE = 'http://127.0.0.1:9'; process.env.GOOGLE_BOOKS_BASE = 'http://127.0.0.1:9'; process.env.APPLE_BOOKS_BASE = 'http://127.0.0.1:9';   // no internet lookups in this test
+const { openDb, migrate } = await import('../../src/db/database.js');
+const { createApp } = await import('../../src/app.js');
+const { hashPassword } = await import('../../src/services/auth.js');
+const { createEdition, addCopies } = await import('../../src/services/catalog.js');
+
+const db = openDb(path.join(tmp, 'library.db'));
+migrate(db);
+db.prepare(`INSERT INTO staff_accounts (username, display_name, password_hash, role_id, must_change_pw) VALUES ('admin', 'E2E Admin', ?, 1, 0)`).run(hashPassword('my-own-password-1'));
+db.prepare(`INSERT INTO settings (key, value) VALUES ('public_catalog_enabled', 'true') ON CONFLICT(key) DO UPDATE SET value = excluded.value`).run();
+const westing = createEdition(db, 1, { title: 'The Westing Game', authors: 'Ellen Raskin', isbn: '9780142401200', confirm_distinct_reason: 'test' });
+const [westingCopy] = addCopies(db, 1, westing, 1, {});
+const holes = createEdition(db, 1, { title: 'Holes', authors: 'Louis Sachar', isbn: '9780440414803', confirm_distinct_reason: 'test' });
+
+let server: any, base = '', browser: Browser, page: Page;
+before(async () => {
+  server = createApp(db).listen(0, '127.0.0.1'); await new Promise(r => server.once('listening', r));
+  base = `http://127.0.0.1:${server.address().port}`;
+  browser = await chromium.launch();
+  page = await browser.newPage();
+  page.on('pageerror', e => { throw e; });
+});
+after(async () => { await browser?.close(); server?.close(); db.close(); fs.rmSync(tmp, { recursive: true, force: true }); });
+const dlg = () => page.locator('dialog[open]');
+const scan = async (isbn: string) => { await page.getByLabel('Scan or type an ISBN').fill(isbn); await page.getByLabel('Scan or type an ISBN').press('Enter'); };
+
+test('fill Shelf 1, answer “already in the library”, then move on to Shelf 2', async () => {
+  await page.goto(base);
+  await page.getByLabel('Username').fill('admin');
+  await page.getByLabel('Password').fill('my-own-password-1');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await page.getByRole('heading', { name: 'Dashboard' }).waitFor();
+  await page.locator('nav').getByRole('link', { name: 'Quick add' }).click();
+  await page.getByText('No shelf picked').waitFor();
+
+  await page.getByRole('button', { name: 'Add your first shelf' }).click();
+  assert.equal(await dlg().getByLabel('Shelf name').inputValue(), 'Shelf 1');
+  await dlg().getByRole('button', { name: 'Add and start filling it' }).click();
+  await page.locator('.shelf-name', { hasText: 'Shelf 1' }).waitFor();
+
+  // A book in the catalog with no copies yet: its first copy goes on Shelf 1.
+  await scan('9780440414803');
+  await page.getByText('Added “Holes”').waitFor();
+  await page.getByText('1 book scanned onto this shelf so far').waitFor();
+  // A book that already has a copy: asks; the one in hand is that copy → move it here.
+  await scan('9780142401200');
+  await page.getByText('Already in the library: “The Westing Game”').waitFor();
+  await page.getByRole('button', { name: `It’s ${westingCopy} — move it here` }).click();
+  await page.getByText('Moved “The Westing Game” to Shelf 1').waitFor();
+  await page.getByText('2 books scanned onto this shelf so far').waitFor();
+
+  // Done with this shelf → a new shelf, name suggested.
+  await page.getByRole('button', { name: 'Done with this shelf → new shelf' }).click();
+  assert.equal(await dlg().getByLabel('Shelf name').inputValue(), 'Shelf 2');
+  await dlg().getByRole('button', { name: 'Add and start filling it' }).click();
+  await page.locator('.shelf-name', { hasText: 'Shelf 2' }).waitFor();
+  await scan('9780142401200');
+  await page.getByRole('button', { name: 'It’s another copy — add it' }).click();
+  await page.getByText('Another copy of “The Westing Game”').waitFor();
+
+  const shelfOf = (code: string) => (db.prepare('SELECT s.name FROM copies c JOIN shelves s ON s.id = c.shelf_id WHERE c.copy_code = ?').get(code) as any)?.name;
+  assert.equal(shelfOf(westingCopy), 'Shelf 1');
+  const holesCopy = (db.prepare('SELECT copy_code FROM copies WHERE edition_id = ?').get(holes) as any).copy_code;
+  assert.equal(shelfOf(holesCopy), 'Shelf 1');
+  const second = (db.prepare('SELECT copy_code FROM copies WHERE edition_id = ? ORDER BY id DESC').get(westing) as any).copy_code;
+  assert.equal(shelfOf(second), 'Shelf 2');
+
+  // The shelf is remembered after a reload.
+  await page.reload();
+  await page.locator('.shelf-name', { hasText: 'Shelf 2' }).waitFor();
+
+  // Shelves page: open Shelf 1 to see its books; the student catalog shows the shelf.
+  await page.goto(`${base}/#/shelves`);
+  await page.getByText('Shelf 1 · 2 books').click();
+  await page.getByRole('link', { name: 'Holes' }).waitFor();
+  await page.getByRole('link', { name: 'The Westing Game' }).waitFor();
+  const r = await (await fetch(`${base}/api/public/search?q=Holes`)).json();
+  assert.equal(r.rows[0].shelf, 'Shelf 1');
+});
+
+test('shelf genres: tick genres for a shelf; a book of another genre gets a “Wrong shelf?” warning with a fix', async () => {
+  const g = (name: string) => (db.prepare('SELECT id FROM genres WHERE name = ?').get(name) as any).id;
+  const dragons = createEdition(db, 1, { title: 'Dragon Rider', authors: 'Cornelia Funke', isbn: '9780439456951', primary_genre_id: g('Fantasy'), confirm_distinct_reason: 'test' });
+  createEdition(db, 1, { title: 'Chasing Vermeer', authors: 'Blue Balliett', isbn: '9780439372947', primary_genre_id: g('Mystery'), confirm_distinct_reason: 'test' });
+  // A new shelf, made in Quick add, for Fantasy.
+  await page.goto(`${base}/#/catalog/quick`);
+  await page.getByRole('button', { name: 'New shelf…' }).click();
+  await dlg().getByLabel('Shelf name').fill('Fantasy shelf');
+  await dlg().getByLabel('Fantasy', { exact: true }).check();
+  await dlg().getByRole('button', { name: 'Add and start filling it' }).click();
+  await page.getByText('For: Fantasy — other genres get a “wrong shelf?” warning').waitFor();
+  await scan('9780439456951');
+  await page.getByText('Added “Dragon Rider”').waitFor();
+  assert.equal(await page.getByText('Wrong shelf?', { exact: true }).count(), 0, 'a fantasy book fits');
+  // A mystery shelf, from the Shelves page.
+  await page.goto(`${base}/#/shelves`);
+  await page.getByRole('button', { name: 'Add a shelf' }).click();
+  await dlg().getByLabel('Shelf name').fill('Mystery shelf');
+  await dlg().getByLabel('Mystery', { exact: true }).check();
+  await dlg().getByRole('button', { name: 'Add shelf' }).click();
+  await page.locator('summary', { hasText: 'Mystery shelf' }).getByText('for Mystery').waitFor();
+  // Back in Quick add on the Fantasy shelf: a mystery is pointed out, with a one-click move.
+  await page.goto(`${base}/#/catalog/quick`);
+  await page.locator('#fillshelf').selectOption({ label: 'Fantasy shelf' });
+  await scan('9780439372947');
+  await page.getByText('This book is Mystery, but “Fantasy shelf” is for Fantasy. It fits on “Mystery shelf”.').waitFor();
+  // Leave it there for now: the Shelves page lists it.
+  await page.goto(`${base}/#/shelves`);
+  await page.getByText('1 book may be on the wrong shelf').waitFor();
+  const row = page.locator('.misplaced tbody tr', { hasText: 'Chasing Vermeer' });
+  assert.match(await row.innerText(), /Mystery[\s\S]*Fantasy shelf[\s\S]*Mystery shelf/);
+  await row.getByRole('button', { name: 'Move to Mystery shelf' }).click();
+  await page.locator('.misplaced').waitFor({ state: 'detached' });
+  const shelf = (db.prepare(`SELECT s.name FROM copies c JOIN shelves s ON s.id = c.shelf_id JOIN editions e ON e.id = c.edition_id WHERE e.title = 'Chasing Vermeer'`).get() as any).name;
+  assert.equal(shelf, 'Mystery shelf');
+  // Quick add's own “Move it to …” button works too.
+  await page.goto(`${base}/#/catalog/quick`);
+  await page.locator('#fillshelf').selectOption({ label: 'Mystery shelf' });
+  await scan('9780439456951');
+  await page.getByRole('button', { name: 'It’s another copy — add it' }).click();
+  await page.getByRole('button', { name: 'Move it to “Fantasy shelf”' }).click();
+  await page.getByText(/Moved copy \w+ to “Fantasy shelf”/).waitFor();
+  const last = (db.prepare(`SELECT s.name FROM copies c JOIN shelves s ON s.id = c.shelf_id WHERE c.edition_id = ? ORDER BY c.id DESC`).get(dragons) as any).name;
+  assert.equal(last, 'Fantasy shelf');
+});
+
+test('a book already in the catalog: “Put on a shelf” on its page, including a brand-new shelf and a book with no copies', async () => {
+  const g = (name: string) => (db.prepare('SELECT id FROM genres WHERE name = ?').get(name) as any).id;
+  const old = createEdition(db, 1, { title: 'Bridge to Terabithia', authors: 'Katherine Paterson', primary_genre_id: g('Fiction'), confirm_distinct_reason: 'test' });
+  const codes = addCopies(db, 1, old, 2, {});
+  await page.goto(`${base}/#/catalog/${old}`);
+  await page.getByRole('button', { name: 'Put on a shelf' }).click();
+  await dlg().getByLabel('Or make a new shelf').fill('Fiction A');
+  await dlg().getByRole('checkbox', { name: codes[1] }).uncheck();               // only the first copy
+  await dlg().getByRole('button', { name: 'Put on shelf' }).click();
+  await page.getByText(`Copy ${codes[0]} put on “Fiction A”.`).waitFor();
+  const shelfOf = (code: string) => (db.prepare('SELECT s.name FROM copies c LEFT JOIN shelves s ON s.id = c.shelf_id WHERE c.copy_code = ?').get(code) as any)?.name ?? null;
+  assert.equal(shelfOf(codes[0]), 'Fiction A'); assert.equal(shelfOf(codes[1]), null);
+  // Both copies onto the Fantasy shelf: a fiction book gets the “Wrong shelf?” warning, and “They belong here” keeps them.
+  await page.getByRole('button', { name: 'Put on a shelf' }).click();
+  await dlg().getByLabel('Shelf', { exact: true }).selectOption({ label: 'Fantasy shelf' });
+  await dlg().getByText('For: Fantasy').waitFor();
+  await dlg().getByRole('button', { name: 'Put on shelf' }).click();
+  await page.getByText('2 copies put on “Fantasy shelf”.').waitFor();
+  await page.getByText('This book is Fiction, but “Fantasy shelf” is for Fantasy.', { exact: false }).waitFor();
+  await page.getByRole('button', { name: 'They belong here' }).click();
+  await page.getByText('OK — 2 copies stay on “Fantasy shelf”.').waitFor();
+  assert.equal(shelfOf(codes[1]), 'Fantasy shelf');
+  assert.equal((db.prepare('SELECT COUNT(*) n FROM copies WHERE edition_id = ? AND shelf_ok = 1').get(old) as any).n, 2);
+  // A catalogued book with no copies yet: the button adds copies straight onto the shelf.
+  const none = createEdition(db, 1, { title: 'Island of the Blue Dolphins', authors: "Scott O'Dell", confirm_distinct_reason: 'test' });
+  await page.goto(`${base}/#/catalog/${none}`);
+  await page.getByRole('button', { name: 'Put on a shelf' }).click();
+  await dlg().getByLabel('How many copies').fill('2');
+  await dlg().getByLabel('Shelf').selectOption({ label: 'Fiction A' });
+  await dlg().getByRole('button', { name: 'Add to shelf' }).click();
+  await page.getByText(/Added 2 copies \(.+\) on “Fiction A”\./).waitFor();
+  assert.equal((db.prepare(`SELECT COUNT(*) n FROM copies c JOIN shelves s ON s.id = c.shelf_id WHERE c.edition_id = ? AND s.name = 'Fiction A'`).get(none) as any).n, 2);
+});

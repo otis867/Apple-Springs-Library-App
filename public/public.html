@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Library Catalog</title>
+  <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
+  <link rel="icon" href="/icons/icon-32.png" sizes="32x32" type="image/png">
+  <link rel="apple-touch-icon" href="/icons/icon-180.png">
+  <link rel="manifest" href="/catalog.webmanifest">
+  <meta name="theme-color" content="#1e4d8c">
+  <meta name="apple-mobile-web-app-title" content="Library">
+  <link rel="stylesheet" href="/app.css">
+  <script src="/theme.js"></script>
+  <script type="module" src="/public.js"></script>
+</head>
+<body>
+  <main id="main" style="margin:0 auto">
+    <div class="row" style="justify-content:space-between;align-items:center"><h1 id="title">Library Catalog</h1><div id="student-bar"></div></div>
+    <section id="student" aria-label="My library account"></section>
+    <form id="search" class="card" role="search">
+      <div class="row">
+        <div class="field" style="flex:3;min-width:240px"><label for="q">Search by title, author, series or ISBN</label><input id="q" name="q" type="search"></div>
+        <div class="field"><label for="genre_id">Genre</label><select id="genre_id" name="genre_id"><option value="">Any</option></select></div>
+        <div class="field"><label for="format_id">Format</label><select id="format_id" name="format_id"><option value="">Any</option></select></div>
+        <div class="field"><label for="sort">Sort</label><select id="sort" name="sort"><option value="title">Title A–Z</option><option value="author">Author</option><option value="year">Newest</option></select></div>
+        <button class="primary" type="submit">Search</button>
+      </div>
+      <div class="row" id="for-grade" style="align-items:center;margin-top:4px"></div>
+    </form>
+    <section id="home" aria-label="Featured books and new arrivals"></section>
+    <div id="results" aria-live="polite"></div>
+    <p class="small muted"><a href="/">Staff sign-in</a></p>
+  </main>
+</body>
+</html>

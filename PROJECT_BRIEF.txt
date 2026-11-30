@@ -1,0 +1,1230 @@
+Claude Code Project Brief: Apple Springs ISD Library Management System
+
+1. Your role and overall objective
+
+Act as a senior full-stack software engineer, database architect, security engineer, UX designer, and test engineer.
+
+Build a complete, reliable, secure, browser-based library management application for the Apple Springs Independent School District (Apple Springs ISD). This is a real school library project, not a portfolio demo or a static prototype.
+
+The library is being established with donated books and limited funding. The software must be affordable to operate, easy for school staff to learn, and capable of managing a growing collection containing thousands of physical books, comics, graphic novels, and other materials.
+
+The person commissioning this software is a student helping establish the library. Make sensible technical decisions independently, explain important trade-offs in plain language, and do not require the user to approve every small implementation decision.
+
+Primary priorities, in order:
+
+1. Protect student information and prevent unauthorized access.
+2. Preserve library records and prevent lost, duplicated, or corrupted transactions.
+3. Make everyday cataloging, checkout, returns, and inventory fast and intuitive.
+4. Keep operating costs as close to zero as practical.
+5. Provide accurate fines, holds, reports, backups, and recovery.
+6. Make the system maintainable and expandable without rebuilding it from scratch.
+
+Do not attempt to build everything in one enormous code-generation step. Work in tested phases, maintain a requirements checklist, and deliver functioning software incrementally.
+
+2. First steps and development approach
+
+Before writing substantial code:
+
+* Inspect the existing repository and development environment.
+* Identify the operating system, existing files, installed tools, and any existing implementation.
+* If the repository is empty, initialize the project cleanly.
+* Write a concise implementation plan and architecture decision record.
+* Create a requirements checklist covering every section of this specification.
+* Identify decisions that genuinely require school approval, credentials, network configuration, or legal/privacy review.
+* Proceed with reasonable defaults for all other decisions. Do not stop for routine preferences.
+
+Choose a maintainable, well-supported technology stack. A TypeScript-based frontend and backend is acceptable; use a relational database with proper transactions, constraints, and migrations. Prefer technologies with no required subscription or per-user licensing fee.
+
+For a multi-user school deployment, select a database architecture appropriate for concurrent transactions and safe recovery. PostgreSQL is a reasonable default. If a simpler database is chosen, demonstrate that it can reliably support the required concurrency, backups, and recovery.
+
+Provide a straightforward local installation and update process. Avoid requiring paid cloud hosting, proprietary services, or external accounts for basic library operation.
+
+Use established, maintained libraries for authentication, password hashing, encryption, barcode generation, PDF generation, validation, and other security-sensitive functions. Do not invent cryptographic algorithms.
+
+Keep secrets, encryption keys, passwords, and private configuration out of source control.
+
+3. Deployment and network architecture
+
+The main library desktop computer will host the application service and central database. Other authorized computers on the school network will access the same application using an ordinary web browser.
+
+Requirements:
+
+* The host computer runs the application server and database.
+* Other authorized workstations connect through a configurable local network address.
+* The host is the authoritative source of shared records during normal operation.
+* The application must not require each workstation to maintain a separate independent catalog.
+* Changes made by one authorized user become visible to other connected users.
+* Use secure authenticated requests between the browser and backend.
+* Browsers must never connect directly to the database.
+* Validate and authorize every protected operation on the backend.
+* Prevent conflicting edits, duplicate checkouts, duplicate returns, and checkout-limit bypasses.
+* Support configurable network settings and document firewall, port, and school-network requirements.
+* Never expose the service to the public internet by default.
+* Do not assume school Wi-Fi permits workstation-to-workstation connections. Document any school IT changes required.
+* Keep the software usable for local administration even when external metadata or messaging services are unavailable.
+
+Provide a setup guide suitable for a school employee who is not a software engineer. Include startup, shutdown, updates, health checks, and troubleshooting.
+
+Do not promise uninterrupted operation if the host computer fails. Provide clear recovery procedures.
+
+4. User interface and design
+
+Build a polished, modern, practical interface designed primarily for desktop screens but usable on tablets and smaller screens.
+
+Use a hybrid interface:
+
+* A visual dashboard with large navigation buttons and useful statistic cards.
+* Compact, sortable, filterable tables for catalogs, borrowers, circulation, and reports.
+* Clear forms with validation and helpful error messages.
+* Fast barcode-driven workflows.
+* Consistent navigation, spacing, typography, and status labels.
+
+Provide light mode, dark mode, and system-default appearance.
+
+Accessibility requirements:
+
+* Full keyboard navigation.
+* Visible keyboard focus.
+* Readable contrast.
+* Status indicators that do not rely on color alone.
+* Resizable text and adaptable layouts.
+* Proper form labels and understandable validation messages.
+* Accessible dialogs and confirmation prompts.
+
+Do not use decorative animations or unnecessary complexity that slows down routine work.
+
+Dashboard
+
+Show:
+
+* Total physical copies.
+* Total title/edition records.
+* Available copies.
+* Checked-out copies.
+* Overdue loans.
+* Outstanding fines.
+* Holds awaiting pickup.
+* Inventory discrepancies needing review.
+* Recent circulation and catalog activity.
+
+Provide quick actions for:
+
+* Add a book.
+* Scan a barcode.
+* Check out books.
+* Process a return.
+* Search the catalog.
+* Manage holds.
+* Run inventory.
+* View reports.
+
+Show useful attention items, including approaching hold expirations, unresolved damage reports, failed backups, synchronization conflicts, and other important system warnings.
+
+Statistics must reflect actual database records and update after relevant changes. Do not use hardcoded sample statistics in production.
+
+5. Authentication, accounts, and permissions
+
+Implement individual staff accounts. Never use shared credentials.
+
+Support:
+
+* School-managed sign-in when an approved integration is configured.
+* Administrator-managed local accounts as a fallback.
+* Documented emergency administrator recovery.
+* Secure session management and logout.
+* Rate limiting or carefully designed temporary lockouts for repeated failed sign-ins.
+* Appropriate session invalidation after password resets or account disabling.
+* Audit records for important security events.
+
+Never store school passwords. Local passwords must use a reputable password-hashing algorithm. Never log passwords, recovery tokens, or secrets.
+
+Roles and permissions
+
+Include these default roles:
+
+* Administrator.
+* Staff.
+
+Allow administrators to create additional roles and configure individual permissions. Use least-privilege defaults.
+
+Permission categories must be separate where appropriate, including:
+
+* Catalog creation and editing.
+* Physical copy management.
+* Borrower record creation, editing, importing, archiving, and restoration.
+* Checkout, return, renewal, and hold management.
+* Damage reporting and repair recording.
+* Clearing repaired copies.
+* Declaring a book lost.
+* Approving replacement charges.
+* Recording payments and issuing refunds.
+* Waiving fees and correcting charges.
+* Financial adjustment approval.
+* Inventory reconciliation.
+* Report viewing and exporting.
+* Account and role management.
+* Backup, restoration, and encryption-key recovery.
+* Retention policy configuration.
+* Public catalog configuration and PDF generation.
+
+Enforce all permissions in the backend, not merely by hiding interface buttons.
+
+Staff must not grant themselves additional privileges. Audit role changes. Prevent disabling or deleting the last usable administrator account.
+
+When an account is disabled, block future sign-ins and invalidate active sessions where practical. Preserve the account’s historical audit attribution.
+
+Provide a documented process for staff departures, access reviews, local password recovery, and emergency administrator recovery.
+
+6. Privacy, retention, and audit history
+
+Collect only the student and staff information necessary to operate the library.
+
+Student names, identifiers, contact details, borrowing histories, balances, payments, and other private records must never appear in the public catalog or public book-directory PDF.
+
+Apply role-based access to private records and minimize unnecessary personal information in tables, logs, reports, and exports.
+
+Implement configurable retention rules by record category. Defaults must be conservative until the school approves its retention policy. Do not invent a legal retention period.
+
+Preserve required circulation and audit history. Never silently delete records simply because a student or staff member becomes inactive.
+
+Require authorized permissions for deletion, anonymization, retention changes, and sensitive corrections. Record the actor, timestamp, action, and reason when appropriate.
+
+Audit important events, including:
+
+* Account and permission changes.
+* Borrower record corrections and archiving.
+* Checkout, return, renewal, and hold changes.
+* Lost/damaged status changes.
+* Financial transactions and adjustments.
+* Inventory reconciliation.
+* Imports and sensitive exports.
+* Backup, restore, and retention operations.
+
+Do not put unnecessary student data or secrets into audit logs. Protect logs from unauthorized modification and include required audit records in backups.
+
+The application must support the school’s approved privacy and retention policies. Identify school approval requirements rather than claiming legal compliance without review.
+
+7. Database and data integrity
+
+Design a normalized relational database with explicit relationships, constraints, indexes, and versioned migrations.
+
+At minimum, represent:
+
+* Bibliographic title/edition records.
+* Individual physical copies.
+* Genres and tags.
+* Series and series order.
+* Borrowers and borrower categories.
+* Staff accounts, roles, and permissions.
+* Loans and renewal history.
+* Holds and hold queue history.
+* Fine charges and other financial charges.
+* Payments, refunds, waivers, and corrections.
+* Condition history and repair records.
+* Inventory sessions and discrepancies.
+* Import jobs and their results.
+* Audit events.
+* Application settings and school-calendar data.
+* Reminder jobs and delivery status.
+* Backup metadata and verification results.
+* Offline transaction identifiers and synchronization status.
+
+Use database transactions for operations that must succeed or fail together.
+
+Add database-level uniqueness and integrity constraints where possible. Enforce concurrency-sensitive rules inside the backend/database transaction, not just in the user interface.
+
+Never allow a failed operation to leave an inconsistent partial update. Design safe retries so an operation cannot accidentally be applied twice.
+
+Do not permanently delete referenced catalog or circulation records when a safe archive or status transition is appropriate.
+
+8. Catalog: editions versus physical copies
+
+Maintain two distinct concepts:
+
+Edition record: Describes a particular edition of a book.
+
+Physical copy: Describes one actual item the school owns.
+
+The main catalog groups identical editions into a single entry and shows total copy count and availability summary. A separate staff view lists every physical copy and its unique identifier.
+
+Different editions should remain separate when ISBN, publisher, publication year, or other bibliographic information indicates a meaningful difference.
+
+Edition fields
+
+Support:
+
+* Title.
+* Author or authors.
+* ISBN.
+* Publisher.
+* Publication year.
+* Edition information.
+* Series name.
+* Series number/order.
+* Description or synopsis.
+* Format.
+* Language.
+* Genre and additional genres.
+* Custom tags.
+* Age range or reading level.
+* Staff-only school-appropriateness notes.
+* Cover image.
+* Other optional bibliographic metadata.
+
+Optional fields may be blank. Never fabricate unknown metadata.
+
+School-appropriateness notes are private staff information and must not be included in public results or PDF exports by default.
+
+Physical copy fields
+
+Support:
+
+* Unique copy ID.
+* Edition relationship.
+* Condition.
+* Circulation status.
+* Optional shelf location.
+* Acquisition price or replacement cost, as appropriate.
+* Condition history.
+* Damage and repair notes.
+* Relevant circulation history.
+
+Do not build a donor management or acquisition tracking module. This project is focused on cataloging, copies, circulation, and library operations.
+
+Shelf location should be optional free text. Alphabetical title organization is the default; do not require a complicated shelving hierarchy.
+
+9. Unique copy IDs and barcode labels
+
+Automatically assign sequential unique copy IDs using the default prefix AS, such as:
+
+* AS0001
+* AS0002
+* AS0003
+
+Continue correctly beyond AS9999, for example AS10000.
+
+Requirements:
+
+* Every physical copy receives its own unique ID.
+* Duplicate copies of the same edition receive different IDs.
+* Never reuse a retired or deleted ID.
+* Enforce uniqueness at the database level.
+* Allow an administrator to configure the prefix for future use.
+* Reprinting a label must not create a new copy or change the existing ID.
+
+Use Code 128 as the default barcode format for copy IDs. Optionally support QR labels for compatible scanners.
+
+Provide:
+
+* Printable barcode labels for regular printer label sheets.
+* Support for thermal label printers where practical.
+* Batch printing.
+* Print preview.
+* Configurable label size and margins.
+* Human-readable copy ID beneath the barcode.
+* Optional ISBN labels, separate from the copy ID.
+* Label reprinting for damaged or lost labels.
+
+ISBN identifies an edition; the AS identifier identifies an individual physical copy.
+
+Support USB barcode scanners that behave like keyboard input. Also provide camera-based scanning when the browser and device support camera access and permission is granted.
+
+If scanning is unavailable, allow manual ID entry.
+
+10. ISBN lookup, cover art, and duplicate detection
+
+When an ISBN is entered or scanned, automatically attempt to retrieve available bibliographic metadata from suitable free sources. Allow staff to retry lookup manually.
+
+A lookup must never prevent a book from being saved. The software must work offline with manual catalog entry.
+
+Rules:
+
+* Populate only metadata actually returned by the source.
+* Show the proposed metadata for review.
+* Never silently overwrite manually corrected fields.
+* Provide a clear way to accept or reject suggested values.
+* Retry failed lookups later when a connection is available, without duplicating records.
+* Fetch cover art when available.
+* Allow authorized staff to upload or replace cover images.
+* Display a graceful placeholder when no cover is available.
+* Respect source licensing and terms of use.
+
+Duplicate edition review
+
+Before creating a potentially duplicate edition, check ISBN, title, author, publisher, publication year, and edition information.
+
+Show the proposed record alongside likely matches. Let authorized staff confirm that the records represent the same edition or approve a distinct edition with a reason.
+
+Never automatically merge physical copies. Before an authorized edition merge, preview affected copies, loans, holds, and history. Preserve relationships and audit the action. Provide safe failure recovery.
+
+11. Genres, tags, formats, and series
+
+Genres and tags
+
+Start with manageable genre options:
+
+* Fiction.
+* Fantasy.
+* Science fiction.
+* Mystery.
+* Horror.
+* Romance.
+* Nonfiction.
+* Biography.
+* History.
+* Graphic novels and comics.
+
+Allow one primary genre, additional genres, and flexible custom tags.
+
+Administrators can add, rename, merge, or retire genres. Renaming must preserve assignments. Merging or retiring a genre must explicitly migrate or reassign its books rather than silently removing classification.
+
+Genre and shelf location are separate fields.
+
+Formats
+
+Support:
+
+* Paperback.
+* Hardcover.
+* Comic book.
+* Graphic novel.
+* Magazine.
+* Reference book.
+* Other administrator-defined formats.
+
+Format must be separate from genre. A comic can also be fantasy, horror, science fiction, or another genre.
+
+Provide a dedicated comics collection view with search, filters, and inventory tools. Individual comic issues and duplicate copies each receive their own physical copy ID.
+
+Series
+
+Support dedicated series pages and browsing, with books sorted numerically by series order.
+
+Requirements:
+
+* Series name.
+* Optional book number/order.
+* Optional order notes.
+* Unnumbered or uncertain-order entries.
+* Ability for a book to belong to more than one related series where appropriate.
+* Optional publication-order or recommended-order information.
+* Clear handling of unknown order; never invent series numbers.
+
+Correcting a series name or order must preserve existing records.
+
+12. Catalog search and sorting
+
+Provide fast, useful search for:
+
+* Title.
+* Author.
+* ISBN.
+* Series.
+* Genre.
+* Tags.
+* Publisher.
+* Publication year.
+* Format.
+* Physical copy ID.
+
+Support partial titles, partial author names, and reasonable typo tolerance for ordinary catalog searches.
+
+Provide combined filters for genre, format, series, publication year, and other relevant metadata. Allow optional saved search presets for staff.
+
+Default sort order is title A–Z. Also support sorting by author, genre, publication year, and shelf location.
+
+Keep edition-level search results distinct from individual copy results. Show copy availability summaries without exposing borrower identities.
+
+Barcode circulation lookups must be exact and unambiguous rather than fuzzy.
+
+Public search must only query approved bibliographic fields. It must never expose student data, private circulation history, or staff-only notes.
+
+13. Public searchable catalog and PDF directory
+
+Provide a public catalog that can be accessed without a staff account, subject to the school’s deployment decision.
+
+The public catalog may display:
+
+* Title.
+* Author.
+* Approved bibliographic information.
+* Cover art.
+* Approved genre and tags.
+* Series information.
+* Format.
+* Public age range or reading level when entered.
+* Shelf location when available and approved.
+
+Do not expose:
+
+* Student or staff records.
+* Borrower names or identifiers.
+* Checkout histories.
+* Live borrower-specific circulation details.
+* Fine balances or payments.
+* Staff-only notes or private content warnings.
+* Internal audit information.
+
+Use an explicit allowlist of public fields. Do not rely on hiding private fields in the frontend.
+
+Unknown reading levels and age ranges should be blank or marked “Not specified.” Do not invent ratings or imply that an unverified rating is official.
+
+Searchable PDF book directory
+
+Provide an authorized staff action to generate a downloadable, print-friendly PDF for possible publication on the school website.
+
+The PDF should include:
+
+* A cover page with the school name.
+* Export date.
+* Collection size.
+* Alphabetical title listing by default.
+* Cover images where available.
+* Approved bibliographic details.
+* Series and genre information where useful.
+* Shelf locations where available and approved.
+* Searchable/selectable text.
+
+Missing cover images must not break PDF generation. Do not include checkout status or private student information.
+
+Regenerate the PDF when needed, but do not assume automatic publication to the school website. Provide the file for an authorized person to upload.
+
+14. Borrower records and student identification
+
+Every borrower receives:
+
+* A unique, permanent library-generated borrower ID.
+* The school’s unique student identifier as a private matching field when available.
+* A borrower category.
+* Only the additional personal information required by the approved school workflow.
+
+Staff search borrowers by first name, last name, or partial name. Show enough approved information to distinguish students with similar names without exposing unnecessary details.
+
+Do not require students to scan an ID to be selected for checkout.
+
+Student roster imports
+
+Allow authorized administrators to add records manually or import an approved CSV/Excel roster.
+
+The import workflow must:
+
+* Preview all proposed changes.
+* Validate required fields and identifiers.
+* Identify new records, updates, skipped rows, errors, and possible duplicates.
+* Match existing records using the school identifier, not name alone.
+* Flag ambiguous matches for human review.
+* Never merge borrowing histories automatically based on matching names.
+* Preserve library IDs and historical records.
+* Produce a clear import summary.
+
+Default to review-before-commit for roster updates. Match existing records by school ID, preview changed fields, and require authorized approval before applying updates.
+
+When a previously archived student returns, restore the existing record only after verified matching and explicit approved handling. Never silently reactivate an archived account.
+
+Archive students who leave the school instead of deleting their histories. Archived students are excluded from active borrower search by default, with an option for authorized staff to include archived records. Administrators can reverse an accidental archive with an audit trail.
+
+15. Borrower categories and borrowing policies
+
+Provide configurable borrower categories, initially:
+
+* Students.
+* Staff.
+
+Allow administrators to add categories and configure each category’s:
+
+* Checkout limit.
+* Loan duration.
+* Calendar-day or school-day loan calculation.
+* Renewal rules.
+* Other borrowing restrictions.
+
+The default student checkout limit is three books.
+
+The checkout limit counts all currently checked-out books, including overdue books.
+
+Apply the same limits consistently to individual checkout, batch checkout, concurrent operations, and offline synchronization.
+
+A borrower’s category change must not silently rewrite existing loans. Record the applicable policy and due date when each loan is created.
+
+Checkout restrictions
+
+* A borrower with overdue books cannot check out additional books.
+* Unpaid fines alone do not block checkout.
+* Borrowers with a balance may borrow if they have no overdue books and otherwise qualify.
+* Held-for-pickup, damaged, lost, missing, and under-repair copies cannot be checked out as ordinary available books.
+* All restrictions must be validated in the backend.
+* Explain checkout failures clearly, including the required action.
+
+16. Checkout workflows
+
+Support two checkout modes:
+
+1. Immediate checkout.
+2. Batch review-and-confirm checkout.
+
+Allow authorized administrators or staff to configure the default mode per workstation or staff account.
+
+Immediate checkout
+
+* Select a borrower through name search.
+* Confirm the selected borrower.
+* Scan or enter a copy ID.
+* Validate all borrowing rules.
+* Check out the copy immediately when eligible.
+* Display a clear success or failure result.
+
+Batch checkout
+
+* Select and confirm the borrower.
+* Scan multiple copy IDs.
+* Display a pending list of books.
+* Identify duplicate scans and ineligible copies.
+* Explain restrictions for blocked items.
+* Validate the complete transaction before confirmation.
+* Commit the batch atomically where possible.
+
+Prevent duplicate loans and partial batch commits. Use transactions and appropriate locking or equivalent concurrency controls.
+
+If the batch cannot be committed safely, leave it uncommitted and explain the problem.
+
+Use the same policy checks in both checkout modes. Do not let a batch or concurrent workstation bypass checkout limits, holds, availability, or permissions.
+
+17. Loan periods, due dates, renewals, and overdue fees
+
+Allow administrators to configure loan duration by borrower category, including calendar-day or school-day loan periods.
+
+Maintain a configurable school calendar for weekends, school holidays, breaks, and school days. Use the configured calendar when calculating school-day due dates.
+
+Once a loan is created, record the applicable policy and due date. Later calendar or policy changes must not silently rewrite existing due dates.
+
+Overdue fee policy
+
+The default overdue fee is $0.50 per overdue calendar day, including weekends, holidays, and school breaks.
+
+For example, a book due November 1 and returned November 4 is three calendar days late, producing a $1.50 overdue charge under this policy.
+
+Requirements:
+
+* Calculate fees using the due date and effective return date.
+* Stop ordinary overdue-fee accrual on the effective return date.
+* Preserve the original due date, actual return timestamp, and fee calculation history.
+* Avoid duplicate daily charges if the calculation is implemented through scheduled jobs.
+* Correctly recalculate balances when an authorized date correction is made.
+* Record policy changes and financial adjustments in the audit history.
+* Never silently delete or rewrite previously recorded financial history.
+
+An authorized administrator may correct dates or waive fees when permitted, with a documented reason and audit trail.
+
+Renewals
+
+Allow one renewal per checkout by default.
+
+A renewal extends the due date according to the borrower’s category policy. Block renewal when another borrower has an active hold on that edition.
+
+Check eligibility atomically so a conflicting hold and renewal cannot both succeed.
+
+Store the original due date, revised due date, timestamp, staff account, and renewal history.
+
+Offline renewals remain pending until synchronization confirms eligibility.
+
+18. Holds and reservations
+
+Implement staff-entered holds now, with an architecture that can support a future authenticated borrower self-service portal.
+
+Holds attach to an edition, not an arbitrary physical copy.
+
+Requirements:
+
+* First-in, first-out queue using a consistent server-side timestamp rule.
+* Prevent duplicate active holds by the same borrower for the same edition by default.
+* Display queue position and relevant information to authorized staff.
+* Allow authorized queue corrections only with a reason and audit record.
+* Active holds block conflicting renewals.
+* Concurrent transactions must preserve queue order and avoid conflicting assignments.
+* Offline holds remain pending until synchronized; assign final queue position using the authoritative server rule.
+
+Returned copies with holds
+
+When an eligible copy is returned and an active hold exists:
+
+* Assign the copy to the next eligible borrower in the queue.
+* Mark the copy “Held for pickup.”
+* Record the assigned copy ID.
+* Direct staff to place the copy on the designated holds shelf.
+* Keep it unavailable for ordinary checkout.
+
+At pickup, staff confirm the correct borrower and check out that exact copy.
+
+If a hold is canceled or expires, release the copy to the next eligible hold or return it to available status, as appropriate.
+
+Pickup window
+
+Use a default pickup window of five school days, excluding weekends and configured school holidays.
+
+Track the deadline and show approaching and expired holds on the dashboard.
+
+Expiration must work safely after downtime, must not be duplicated, and must not silently extend a deadline merely because the software was offline.
+
+Provide a staff-managed ready-for-pickup list. Hold notifications are manual initially; do not assume email or text messaging is configured.
+
+Display only the borrower information needed for pickup. Staff may record contact attempts, but the system must not claim a message was delivered without confirmation.
+
+19. Returns
+
+Implement a fast return workflow with exception review.
+
+Ordinary returns
+
+* Scan or enter the copy ID.
+* Identify the active loan.
+* Validate the transaction.
+* Process the return immediately.
+* Display a clear confirmation with title, copy ID, effective return date, and applicable overdue charge.
+* Preserve the complete loan history.
+* Stop ordinary late-fee accrual on the effective return date.
+
+Exceptions
+
+Require staff review for:
+
+* Damaged books.
+* Unexpected scans.
+* Disputed or inconsistent loan records.
+* Duplicate or already-processed returns.
+* Conflicting offline transactions.
+* Other unusual cases requiring resolution.
+
+Do not silently guess which borrower or loan should be changed.
+
+Holds during returns
+
+If a returned edition has active holds, assign the eligible copy to the next borrower and mark it “Held for pickup.” Otherwise, return an eligible copy to available status.
+
+Damaged, officially lost, missing, and under-repair items must remain unavailable for ordinary checkout until properly resolved.
+
+Offline returns
+
+Queue offline returns with a unique transaction ID and timestamp. Clearly show “Pending synchronization” until the authoritative host confirms the return.
+
+Retries must not duplicate returns, charges, or history entries. Preserve the transaction for reconciliation if synchronization fails.
+
+20. Fines, payments, refunds, and financial ledger
+
+Use a transaction-ledger model. Charges, payments, refunds, waivers, and corrections are distinct records.
+
+Calculate outstanding balances from the ledger rather than allowing staff to overwrite a balance directly.
+
+Support:
+
+* Overdue charges.
+* Replacement charges.
+* Partial payments.
+* Multiple payments against a balance.
+* Refunds.
+* Waivers.
+* Corrections and adjustments.
+* Transaction histories and financial reports.
+
+Configure permissions separately for:
+
+* Recording payments.
+* Issuing refunds.
+* Waiving fees.
+* Correcting charges.
+* Approving financial adjustments.
+
+Require reasons and appropriate approvals for adjustments. Record actor, timestamp, amount, and linked original transaction.
+
+Do not silently edit or delete financial history. Correct mistakes through linked reversal or adjustment records.
+
+Keep unpaid fines from blocking checkout by themselves.
+
+Protect financial records through role-based access, audit history, and encrypted backups.
+
+21. Lost, damaged, missing, and repair workflows
+
+Maintain condition history separately from circulation status.
+
+Support these physical copy states:
+
+* Available.
+* Checked out.
+* Overdue, derived from the loan and due date.
+* Damaged.
+* Lost.
+* Missing / not located during inventory.
+* Under repair or processing.
+* Held for pickup.
+
+Administrators configure permissions separately for:
+
+* Reporting damage.
+* Recording repairs.
+* Clearing repaired copies.
+* Declaring losses.
+* Approving replacement charges.
+
+Record damage reports, dated condition assessments, repair notes, optional photos, responsible staff, and clearance history.
+
+Do not allow damaged or officially lost copies to be checked out.
+
+A missing copy is not automatically lost. It must not automatically generate a charge or become available.
+
+When a copy is officially declared lost:
+
+* Record the decision and effective date.
+* Apply the recorded replacement cost when authorized.
+* Stop ordinary late-fee accrual from the approved lost date.
+* Preserve previous charges and loan history.
+
+When a missing or lost copy is recovered, require the appropriate review before restoring its status. Preserve the history of the previous declaration and recovery.
+
+22. Inventory management
+
+Support both scan-based inventory and manual checklist inventory.
+
+Allow staff to start an inventory session for the entire collection or a selected group.
+
+Scan-based inventory
+
+* Scan physical copy IDs using USB or camera scanning.
+* Compare expected copies against scanned copies.
+* Detect duplicate scans without double counting.
+* Flag unexpected IDs that do not exist in the catalog.
+* Identify missing, damaged, and status-mismatched copies.
+* Allow manual confirmation for unreadable labels or copies that cannot be scanned.
+* Support interrupted sessions and safe resumption.
+
+Reconciliation
+
+Never automatically mark an unscanned copy as lost, charge a borrower, overwrite a valid checkout, or make a copy available.
+
+Require authorized staff to review discrepancies and explicitly approve corrections.
+
+Preserve:
+
+* Inventory session ID.
+* Staff member.
+* Start and completion timestamps.
+* Expected and scanned copies.
+* Duplicate and unexpected scans.
+* Discrepancies.
+* Proposed and approved changes.
+* Reasons for corrections.
+
+Audit all reconciliations. Offline inventory scans must synchronize idempotently.
+
+23. Reports and exports
+
+Provide all of the following reports:
+
+1. Overdue books: borrower/item information required for follow-up, due dates, days overdue, and applicable balances.
+2. Inventory and missing items: scanned, missing, damaged, and unlocated copies; inventory session results.
+3. Collection statistics: total physical copies, titles/editions, genres, formats, and publication years.
+4. Checkout and return activity: borrowing trends by date, return activity, and popular titles.
+5. Fees and payments: outstanding balances, payments collected, refunds, waivers, and adjustments.
+6. Lost and damaged books: items needing repair, replacement, or follow-up.
+7. Custom date-range reports: configurable start/end dates and relevant filters.
+
+Reports must support on-screen viewing, print-friendly layouts, and CSV/PDF export where appropriate.
+
+Preserve applied filters and date ranges when printing or exporting.
+
+Use role-based permissions and minimize personal information. Public collection reports must not expose student identities, individual borrowing histories, or individual financial records.
+
+Financial adjustments must remain traceable to the responsible account and reason.
+
+Log sensitive exports where appropriate without recording unnecessary private report contents.
+
+Use consistent date, currency, and status formatting. Provide clear empty states and avoid misleading statistics.
+
+24. Overdue reminders
+
+Prepare overdue reminders on a configurable schedule, but require staff to review and approve recipients and messages before sending.
+
+The initial version must not require a paid messaging service.
+
+Requirements:
+
+* Configurable reminder timing, frequency, and templates.
+* Staff review queue with proposed recipients and messages.
+* Approve, edit, suppress, or cancel individual reminders.
+* Recheck loan status immediately before sending.
+* Do not send stale reminders for returned books or resolved disputes.
+* Protect student contact information.
+* Handle archived students and invalid contact details safely.
+* Track queued, approved, sent, delivered, failed, and unconfirmed states as supported by the messaging integration.
+* Never claim delivery without confirmation from the messaging service.
+* Record appropriate approval and delivery audit events.
+
+Automatic sending must remain disabled until the school approves and configures a supported messaging integration.
+
+If no integration is configured, the software should still provide overdue lists and a usable manual staff workflow.
+
+Hold pickup notifications remain staff-managed and manual initially.
+
+25. Importing and exporting data
+
+Support:
+
+* CSV and Excel imports for catalog and borrower records.
+* CSV exports for authorized reports and records.
+* Public catalog PDF generation.
+* Barcode label printing.
+
+Do not make Google Sheets a dependency.
+
+Import safeguards
+
+For each import:
+
+* Preview proposed changes.
+* Validate required fields and formats.
+* Detect duplicates and conflicts.
+* Flag ambiguous matches for review.
+* Show added, updated, skipped, rejected, and flagged rows.
+* Allow cancellation before committing.
+* Provide a clear final summary.
+* Keep a record of the import job and its outcome.
+
+Never silently overwrite manually corrected metadata. Never reuse retired copy IDs. Generate IDs only for new physical copies when appropriate.
+
+Make retries safe and prevent duplicate records after interrupted imports.
+
+Only authorized users may import or export protected data. Apply the same privacy restrictions to exports as to on-screen access.
+
+26. Offline operation and synchronization
+
+Support limited offline transactions on authorized workstations when the host or network is unavailable.
+
+Do not imply that fully shared offline operation is possible without conflicts.
+
+When offline, clearly distinguish:
+
+* Pending.
+* Confirmed by the host.
+* Failed.
+* Conflicted.
+* Awaiting staff resolution.
+
+Store queued transactions securely on the authorized workstation. Give every queued transaction a unique ID and timestamp.
+
+At synchronization:
+
+* Retry safely.
+* Prevent duplicate application.
+* Revalidate borrower limits, copy availability, holds, renewal eligibility, and other rules.
+* Preserve transaction history.
+* Detect conflicts instead of silently overwriting records.
+* Provide a staff-visible resolution workflow for authorized users.
+
+Two disconnected computers cannot know each other’s actions. Therefore, do not guarantee that an offline checkout is globally valid until the authoritative host confirms it.
+
+If two offline workstations attempt conflicting checkouts, preserve the evidence and flag the conflict for authorized resolution. Never silently discard valid transaction history.
+
+If a queue cannot be recovered, warn the user and provide a documented recovery process.
+
+Optional standby host
+
+Allow a future administrator-controlled standby computer to be activated when the primary host fails.
+
+Require:
+
+* A controlled single-active-host handover.
+* Validated backup or database recovery.
+* Reconciliation of queued offline transactions.
+* Conflict review.
+* Safe return to the primary host.
+
+Never allow two independent authoritative hosts to accept transactions unknowingly.
+
+27. Backups, encryption, and disaster recovery
+
+Implement automatic local backups and manual USB backups.
+
+Backups must include the data required to restore the application, including:
+
+* Catalog and physical copies.
+* Borrower records.
+* Loans and renewal history.
+* Holds.
+* Financial transactions.
+* Condition and inventory history.
+* Audit records.
+* Required configuration and policy settings.
+
+Protect backups with encryption using established libraries and restrict backup/restore permissions to authorized administrators.
+
+Keep recovery keys separate from the encrypted backup. Document key recovery and explain that losing the necessary encryption key may make a backup unrecoverable.
+
+Backup requirements
+
+* Show backup status, timestamp, size, verification result, and failures.
+* Verify backup integrity after creation and before restoration.
+* Support manual USB backup and restoration.
+* Provide a guided restore process.
+* Create a pre-restore safety backup when feasible.
+* Validate the restored database before accepting it as authoritative.
+* Preserve privacy protections and access controls after restoration.
+* Distinguish a successfully created backup from a successfully tested restoration.
+* Provide periodic restore tests and a clear result.
+* Audit backup, restore, and recovery-key operations.
+
+Document recovery from host failure, database corruption, network failure, lost keys, and incomplete offline synchronization.
+
+Do not claim that the system has high availability merely because backups exist.
+
+28. Settings and administration
+
+Provide an administrator settings area for:
+
+* School name and approved branding.
+* Loan durations and borrower category policies.
+* Checkout limits.
+* School calendar and holidays.
+* Fine policy and approved financial rules.
+* Hold pickup window.
+* Barcode prefix and label layouts.
+* Genres, formats, and custom tags.
+* Roles and permissions.
+* Retention settings.
+* Reminder schedule and templates.
+* Network and host configuration.
+* Backup schedule and destination.
+* Approved metadata sources.
+* Public catalog fields.
+* Application appearance defaults.
+* Optional integrations and their connection status.
+
+Validate settings and warn about changes that may affect operations.
+
+Policy changes must not silently rewrite existing loans or erase history. Record who changed important settings, when, and why.
+
+29. Error handling and system status
+
+Provide a clear system status screen showing:
+
+* Database connectivity.
+* Application health.
+* Network availability.
+* Last successful backup.
+* Last backup verification.
+* Pending offline transaction counts.
+* Unresolved synchronization conflicts.
+* Metadata lookup availability.
+* Messaging integration status.
+* Recent actionable errors.
+
+Never show a successful operation when the authoritative transaction failed.
+
+Error messages should tell staff what happened and what to do next, without exposing technical secrets or private data.
+
+Use structured logs with appropriate privacy controls, safe retries, transaction rollback, and recoverable error states.
+
+Avoid generic “Something went wrong” messages when a more useful explanation is possible.
+
+30. Testing requirements
+
+Write automated tests throughout development, not just at the end.
+
+Unit tests
+
+Test:
+
+* Fine calculations, including weekends, holidays, and school breaks.
+* Due-date calculations.
+* Checkout limits.
+* Renewal eligibility.
+* Hold queue ordering and expiration.
+* Copy status transitions.
+* Replacement charges.
+* Financial balance calculations.
+* Permissions.
+* Retention rules.
+* ID generation beyond AS9999.
+* Import validation and duplicate detection.
+
+Integration tests
+
+Test:
+
+* Checkout and return transactions.
+* Batch checkout rollback.
+* Concurrent checkouts of the same copy.
+* Concurrent operations that approach a borrower limit.
+* Holds and renewals competing for the same edition.
+* Returns that must fulfill holds.
+* Financial adjustments and ledger calculations.
+* Roster import preview and commit.
+* Inventory reconciliation.
+* Backup creation and restoration.
+* Offline queue retries and conflict resolution.
+* Role enforcement on backend endpoints.
+
+End-to-end tests
+
+Test the main staff workflows in a browser:
+
+* Sign in.
+* Add an edition and physical copy.
+* Generate and print a barcode label.
+* Find a borrower.
+* Check out a book.
+* Renew a book.
+* Return it.
+* Calculate an overdue fee.
+* Create and fulfill a hold.
+* Record damage and clear a repaired copy.
+* Declare a book lost and apply an approved replacement charge.
+* Record a payment.
+* Run and export a report.
+* Import a borrower roster.
+* Generate a public catalog PDF.
+* Create and verify a backup.
+* Restore data in a safe test environment.
+
+Test unauthorized access and confirm that public pages and exports cannot reveal private records.
+
+Use test fixtures and synthetic student records. Never use real student data in automated tests.
+
+31. Performance, maintainability, and accessibility
+
+Design for thousands of physical copies and potentially many more over time.
+
+Use database indexes, pagination, and efficient search. Avoid loading the entire collection into the browser for every operation.
+
+Keep the application modular. Separate the frontend, backend business logic, database access, authentication, reports, integrations, and backup logic.
+
+Provide:
+
+* Readable code.
+* Type checking.
+* Consistent formatting and linting.
+* Automated tests.
+* Versioned database migrations.
+* Documented configuration.
+* A reproducible build process.
+* Dependency and security update guidance.
+* A changelog.
+* A clear project README.
+
+Use sensible abstractions without overengineering. Avoid building complex enterprise features that do not serve the school’s needs.
+
+32. Suggested implementation phases
+
+Implement the project in the following order. Maintain a checklist and update it as each phase is completed.
+
+Phase 1: Foundation
+
+* Project setup.
+* Database schema and migrations.
+* Authentication and roles.
+* Basic navigation and dashboard.
+* Application configuration.
+* Backend validation and audit infrastructure.
+
+Phase 2: Catalog and copies
+
+* Edition and physical copy records.
+* ISBN lookup and cover images.
+* Genres, tags, formats, and series.
+* Search and filters.
+* Duplicate review.
+* Sequential copy IDs and barcode labels.
+
+Phase 3: Borrowers and circulation
+
+* Borrower records and categories.
+* Roster import.
+* Checkout in immediate and batch modes.
+* Returns and exceptions.
+* Due dates, fines, and renewals.
+* Copy status and condition history.
+
+Phase 4: Holds and finance
+
+* Hold queue and pickup workflow.
+* Expiration handling.
+* Financial ledger.
+* Payments, refunds, waivers, corrections, and approvals.
+* Lost and damaged item resolution.
+
+Phase 5: Inventory and reports
+
+* Scan-based and manual inventory.
+* Discrepancy review and reconciliation.
+* All seven reports.
+* CSV/PDF export.
+* Public catalog and searchable PDF directory.
+
+Phase 6: Reliability and administration
+
+* Overdue reminder review queue.
+* Offline transaction queue and synchronization.
+* Encrypted backups and restoration.
+* System health and status.
+* Optional standby-host procedures.
+* Privacy and retention administration.
+
+Phase 7: Testing and release preparation
+
+* Complete unit, integration, and end-to-end testing.
+* Security and permission review.
+* Backup restoration test.
+* Performance and accessibility review.
+* Installation and administrator documentation.
+* Clean-install verification.
+
+Adjust the order when dependencies require it, but do not skip foundational security, data integrity, or testing to make the interface look finished sooner.
+
+33. Delivery requirements
+
+The finished project must contain:
+
+* Complete application source code.
+* Database schema and migrations.
+* Backend and frontend implementation.
+* Automated tests.
+* Example configuration without secrets.
+* Installation and deployment guide.
+* Staff user guide.
+* Administrator guide.
+* Backup and recovery guide.
+* Network and troubleshooting guide.
+* Privacy, retention, and security configuration documentation.
+* A clear list of external integrations that require school approval or credentials.
+* A list of implemented features, known limitations, and remaining work.
+
+Include a synthetic demo dataset that is clearly separate from production data. Make it easy to remove demo data before deployment.
+
+Do not claim a feature is complete unless it is implemented and appropriately tested. Do not represent a placeholder, mock screen, or simulated integration as a working feature.
+
+At the end of each phase:
+
+1. Summarize what was implemented.
+2. Run the relevant tests.
+3. Report actual test results.
+4. Identify failures and limitations.
+5. Update the requirements checklist.
+6. Continue to the next phase when the current phase is stable.
+
+Do not stop after producing an architectural plan or static interface. Build the working application in the repository, test it, fix failures, and document how to run it.
+
+34. Final design principles
+
+Throughout the project:
+
+* Prefer reliable, understandable workflows over unnecessary features.
+* Protect student privacy by default.
+* Enforce permissions on the backend.
+* Preserve historical records instead of silently rewriting them.
+* Treat ISBNs, edition records, physical copy IDs, and borrower IDs as distinct concepts.
+* Make routine circulation fast while sending unusual cases to review.
+* Never turn an inventory discrepancy into an automatic loss or charge.
+* Never claim a queued offline transaction has been confirmed.
+* Never claim an external message was delivered without confirmation.
+* Keep the core application usable without paid subscriptions or optional integrations.
+* Clearly distinguish implemented capabilities from future enhancements.
+* Make the application maintainable by future school staff or developers.
+
+Begin by inspecting the repository, documenting the architecture, and implementing Phase 1. Continue through the phases without waiting for approval on routine technical choices. Ask for input only when a decision genuinely requires school authorization, an unavailable credential, an irreversible action, or a material policy choice that cannot safely be inferred.

@@ -1,0 +1,34 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { setup, book, at } from '../helpers.js';
+import { createBorrower, listBorrowers, setArchived } from '../../src/services/borrowers.js';
+import { checkout } from '../../src/services/circulation.js';
+
+test('Students list: everyone A–Z, search anywhere in name/ID/username/email, grade filter, pages of 100', () => {
+  const { db, staff } = setup();
+  const add = (first_name: string, last_name: string, extra: Record<string, unknown> = {}) => createBorrower(db, 1, { first_name, last_name, category_id: 1, ...extra });
+  const jo = add('Joanna', 'Smith', { grade: '5', student_email: 'jsmith@school.example', student_username: 'jsmith' });
+  add('Ann', 'Able', { grade: 'K' }); add('Zed', 'Young', { grade: '10' }); add('Max', 'Ward', { grade: '2' }); add('No', 'Grade');
+  let r = listBorrowers(db, {});
+  assert.equal(r.total, 5);
+  assert.deepEqual(r.rows.map((s: any) => s.last_name), ['Able', 'Grade', 'Smith', 'Ward', 'Young'], 'sorted by last name');
+  assert.deepEqual(r.grades, ['K', '2', '5', '10'], 'grades in school order');
+  const names = (o: any) => listBorrowers(db, o).rows.map((s: any) => s.first_name);
+  assert.deepEqual(names({ q: 'ann' }), ['Ann', 'Joanna'], 'matches inside a name');
+  assert.deepEqual(names({ q: 'joanna smith' }), ['Joanna'], 'first and last name together');
+  assert.deepEqual(names({ q: jo.library_id }), ['Joanna']);
+  assert.deepEqual(names({ q: 'jsmith@' }), ['Joanna'], 'school email');
+  assert.deepEqual(names({ q: '%' }), [], 'wildcards are just letters');
+  assert.deepEqual(names({ grade: '10' }), ['Zed']);
+  assert.deepEqual(names({ grade: '-' }), ['No']);
+  const { codes } = book(db, 'Out', 1);
+  checkout(db, staff, jo.id, codes, at('2020-01-01'));
+  const j = listBorrowers(db, { q: 'joanna' }).rows[0] as any;
+  assert.equal(j.active_loans, 1); assert.equal(j.overdue_loans, 1);
+  setArchived(db, 1, (listBorrowers(db, { q: 'zed' }).rows[0] as any).id, true, 'moved');
+  assert.equal(listBorrowers(db, {}).total, 4, 'archived students are hidden…');
+  assert.equal(listBorrowers(db, { archived: true }).total, 5, '…unless asked for');
+  for (let i = 0; i < 150; i++) add(`Kid${i}`, 'Zz');
+  r = listBorrowers(db, { page: 2 });
+  assert.equal(r.total, 154); assert.equal(r.rows.length, 54); assert.equal(r.page_size, 100);
+});

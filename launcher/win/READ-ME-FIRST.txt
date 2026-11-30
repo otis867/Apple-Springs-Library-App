@@ -1,0 +1,36 @@
+APPLE SPRINGS ISD LIBRARY — WINDOWS — HOW TO START
+================================================
+
+1. Right-click the zip file → "Extract All…" → Extract.
+   (Don't run it from inside the zip. Put the folder somewhere permanent, for example Documents.)
+2. Open the extracted folder and double-click  "Start Library".
+   - The first time, Windows may say "Windows protected your PC". Click "More info", then "Run anyway".
+     (This appears because the library is not sold through Microsoft; it only happens once per version.)
+   - A question asks: "Let phones, tablets and laptops on the same Wi-Fi use the library?"
+       Yes: they can use the library and scan with their camera (trusted networks only, like home or school).
+       No:  only this computer can use it.
+     If you say Yes, Windows asks for administrator permission once, to let the library through the firewall.
+   - The library opens in its own window and asks you to create the administrator account.
+3. After the first start there is an "Apple Springs Library" icon on the desktop and in the Start menu.
+   From then on, just click that icon.
+4. To stop the library: click "Stop library" at the top of the library page (on this computer),
+   or open the Start menu → "Stop Apple Springs Library". Shutting down the computer is also fine — nothing is lost.
+
+YOUR DATA
+  Everything is kept in your user folder:  C:\Users\<you>\AppleSpringsLibrary
+  (the library database, book covers, backups, settings). Never delete that folder.
+
+UPDATING
+  Download the new zip (it can stay in Downloads), then click your usual Apple Springs Library icon.
+  The library finds the new version in Downloads, Documents or Desktop, unpacks it, saves a backup, switches over,
+  and moves the icon to the new version. Old version folders can be deleted afterwards
+  (never delete the AppleSpringsLibrary data folder).
+
+MOVING FROM ANOTHER COMPUTER (for example from the Linux computer)
+  On the old computer: Backups → "Make a move file". On this computer's welcome page: "Moving from another computer?".
+
+PHONES
+  Open "Connect a phone" in the library and scan the QR code with the phone. If phones can't connect:
+  Windows Settings → Network & internet → Wi-Fi → (your network) → set it to "Private network".
+
+More help: app\docs\ (Staff guide, Administrator guide, Install & network, Backup & recovery).

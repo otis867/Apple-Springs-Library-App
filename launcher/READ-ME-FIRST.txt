@@ -1,0 +1,46 @@
+APPLE SPRINGS ISD LIBRARY — HOW TO START
+=======================================
+
+1. Unzip this folder anywhere (for example your Home folder).
+2. Double-click  "Start Library".
+   The first time, a window asks: "Let phones and tablets on the same Wi-Fi use the library?"
+     - Allow: phones on this Wi-Fi can use the library and scan with their camera
+       (choose this only on a trusted network such as home or school, not public Wi-Fi).
+     - Only this computer: nobody else can reach it.
+   Your answer is remembered. Change it any time on the "Connect a phone" page.
+   Your web browser then opens the library and asks you to create the administrator account.
+3. To shut it down, click  "Stop library"  at the top of the library page, or double-click  "Stop Library"  (or just shut down the computer — nothing is lost).
+4. After the first start there is an "Apple Springs Library" icon (an apple on a book) on your desktop and in
+   the applications menu. From then on, just click that icon. Right-click it for "Stop the library".
+
+After the first start, "Apple Springs Library" also appears in your applications menu.
+
+IF DOUBLE-CLICKING DOES NOTHING OR OPENS A TEXT EDITOR
+  Some Linux desktops ask you to allow a downloaded program to run the first time:
+  - Right-click "Start Library" → Properties → Permissions → tick "Allow executing file as program"
+    (or "Executable"), then double-click again.
+  - On some desktops choose "Run" when asked.
+  If you unzipped with a tool that dropped permissions, unzip again with the built-in "Extract Here".
+
+WHERE YOUR DATA IS
+  Your library records, backups, settings and keys are kept in the folder
+      AppleSpringsLibrary   (in your Home folder)
+  — NOT in this unzipped folder. To update to a newer version, unzip the new version and use its
+  "Start Library"; your data stays. Never delete the AppleSpringsLibrary folder.
+  Back up regularly (Backups page) and copy secrets/backup.key to a safe place.
+
+REQUIREMENTS
+  A 64-bit Intel/AMD Linux computer (Ubuntu 20.04 / Debian 11 / Linux Mint 20 or newer, or similar).
+  No internet connection or extra software is needed to run it.
+
+CONNECTING PHONES AND OTHER COMPUTERS
+  If you chose "Allow", open "Connect a phone" in the library and scan the QR code with your phone.
+  At school, give app/docs/IT_NETWORK_REQUEST.md to school IT so the school network lets devices connect.
+
+TO START AUTOMATICALLY WHEN YOU LOG IN
+  Open "Startup Applications" (or your desktop's autostart settings), click Add, and choose
+  "Start Library" from this folder.
+
+PROBLEMS
+  A message window explains what went wrong. The detailed log is in
+  AppleSpringsLibrary/logs/server.log.
