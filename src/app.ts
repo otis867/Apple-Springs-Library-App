@@ -49,7 +49,7 @@ const messagingStatus = messaging.messagingStatus;
 
 const COOKIE = 'asl_session';
 const PUBLIC_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
-export const APP_VERSION = '0.34.2';
+export const APP_VERSION = '0.34.3';
 
 declare global { namespace Express { interface Request { user?: auth.StaffUser; token?: string } } }
 

@@ -4,10 +4,9 @@
  * iPhones, Macs, Windows 10+, Chromebooks and most Linux computers understand without any setup. Only runs when
  * phone access is on, and only on the local network (multicast DNS never leaves it).
  *
- * iPhones (and Macs) ask for the IPv6 address (AAAA) as well as the normal one (A), and wait for an answer to both.
- * The library has no IPv6 address to give, so it says so straight away with an NSEC record (“this name only has an
- * A record”, RFC 6762 §6.1) — in reply to AAAA questions and alongside every A answer. Without that, an iPhone waits
- * several seconds each time it looks the name up, which made the library feel slow on iPhones but not on laptops.
+ * Only A (IPv4 address) questions are answered, with the addresses. IPv6 (AAAA) questions get no reply.
+ * Do NOT add an NSEC (“no IPv6 address”) record: version 0.34.2 did, and Windows then decided the name didn't exist
+ * at all (Edge: DNS_PROBE_FINISHED_NXDOMAIN), so the library wouldn't open on the library computer.
  */
 import multicastDns from 'multicast-dns';
 import { lanAddresses, libraryHostName } from './connect.js';
@@ -16,16 +15,11 @@ export { libraryHostName };
 type Q = { name: string; type: string };
 type RR = { name: string; type: string; ttl: number; flush: boolean; data: unknown };
 
-/** The reply to a query for our name (or null if it isn't about us). Pure, so it can be tested. */
-export function mdnsReply(questions: Q[], name: string, ips: string[]): { answers: RR[]; additionals: RR[] } | null {
-  const ours = (questions ?? []).filter(x => String(x.name).toLowerCase() === name);
-  if (!ours.length || !ips.length) return null;
-  const a: RR[] = ips.map(ip => ({ name, type: 'A', ttl: 120, flush: true, data: ip }));
-  const nsec: RR = { name, type: 'NSEC', ttl: 120, flush: true, data: { nextDomain: name, rrtypes: ['A'] } };
-  const wantsA = ours.some(x => ['A', 'ANY'].includes(x.type));
-  // Asked for A (or anything): the addresses, plus “no other kinds of address”. Asked only for something else (AAAA):
-  // “no such record” right away, with the addresses alongside so the next step needs no second question.
-  return wantsA ? { answers: a, additionals: [nsec] } : { answers: [nsec], additionals: a };
+/** The reply to a query for our name's address (or null if it isn't one). Pure, so it can be tested. */
+export function mdnsReply(questions: Q[], name: string, ips: string[]): { answers: RR[] } | null {
+  const asked = (questions ?? []).some(x => String(x.name).toLowerCase() === name && ['A', 'ANY'].includes(x.type));
+  if (!asked || !ips.length) return null;
+  return { answers: ips.map(ip => ({ name, type: 'A', ttl: 120, flush: true, data: ip })) };
 }
 
 export function startNameAnnouncer(log: (m: string) => void) {

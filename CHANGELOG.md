@@ -1,9 +1,15 @@
 # Changelog
 
+## 0.34.3 — Fix: library wouldn't open on Windows (applesprings-library.local)
+- **0.34.2 broke the library's name on Windows:** its new “no IPv6 address” (NSEC) Bonjour answer made Windows decide
+  that applesprings-library.local didn't exist, so Edge showed “Hmmm… can't reach this page”
+  (DNS_PROBE_FINISHED_NXDOMAIN) and the library didn't open. The name is answered exactly as in 0.34.1 again
+  (IPv4 only), and a test makes sure the NSEC answer can't come back.
+- Kept from 0.34.2: compressed pages (faster on phones) and the phone setup page help.
+
 ## 0.34.2 — Faster on iPhones; phone setup help
-- **iPhones no longer wait when looking up applesprings-library.local.** iPhones ask for the IPv6 address too; the
-  library now answers at once that it has none (an NSEC record, as Bonjour should), in reply to that question and
-  alongside every normal answer. Before, an iPhone could wait several seconds every time it looked the name up.
+- ~~iPhones no longer wait when looking up applesprings-library.local~~ (an NSEC Bonjour answer) — **withdrawn in
+  0.34.3: it broke the name on Windows.**
 - **Pages are sent compressed** (the main app script 228 KB → 65 KB), so they load faster over phones' Wi-Fi.
 - **Phone setup page:** names the certificate switch exactly as the certificate is called (it showed today's school
   name, which can differ), warns when the library computer's address has changed, and has a **Still stuck?** section
