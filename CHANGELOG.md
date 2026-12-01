@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.34.0 — Sort a donation
+- **Quick add → Sort a donation.** Scan each book in a pile: it's added as usual, and you see its **genre** in big
+  letters and the **shelf it goes on** (shelves whose genres include it; its main genre first, others listed), with
+  **Put it on …** buttons. **Put each book on its shelf automatically** does it as you scan. A running count shows
+  books per genre and per shelf. Books without a genre, or with no shelf set up for their genre, say so.
+- A donated book you already have: donation mode only offers to add it as another copy (then shows where it goes).
+
 ## 0.33.0 — Yearly “move grades up” reminder
 - **Every year from August 1st, the Dashboard on the library computer** reminds staff to move every student up a grade
   (and graduate the seniors) on the End of year page — **Open End of year**, **Remind me next week**, or **Already done

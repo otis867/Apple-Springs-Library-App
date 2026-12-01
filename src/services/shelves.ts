@@ -204,3 +204,17 @@ export function shelveBook(db: DB, staffId: number, editionId: number, shelfId: 
   db.transaction(() => { for (const c of wanted) shelf = shelveCopy(db, staffId, c, id).shelf; }).immediate();
   return { codes: wanted, shelf, shelf_warning: shelfWarning(db, editionId, id) };
 }
+
+/**
+ * Where a book goes (Quick add “donation” sorting): its genres and the shelves set up for one of them. Shelves whose
+ * genres include the book's main genre come first.
+ */
+export function bookPlacement(db: DB, editionId: number) {
+  const genres = bookGenres(db, editionId);
+  const main = (db.prepare('SELECT primary_genre_id FROM editions WHERE id = ?').get(editionId) as any)?.primary_genre_id ?? null;
+  const fits = shelvesForBook(db, editionId).map(s => ({ ...s,
+    main: main != null && !!db.prepare('SELECT 1 FROM shelf_genres WHERE shelf_id = ? AND genre_id = ?').get(s.id, main),
+    copies: (db.prepare(`SELECT COUNT(*) n FROM copies WHERE shelf_id = ? AND status <> 'withdrawn'`).get(s.id) as any).n as number }));
+  fits.sort((a, b) => Number(b.main) - Number(a.main));
+  return { genre: genres[0] ?? null, genres, shelves: fits.map(({ id, name, copies }) => ({ id, name, copies })) };
+}

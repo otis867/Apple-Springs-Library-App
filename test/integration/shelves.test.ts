@@ -198,3 +198,23 @@ test('“Put on a shelf” from a book’s page: all copies or the ones picked, 
   assert.throws(() => shelves.shelveBook(db, admin.id, book(db, 'No copies', 0).id, s1), /no copies/);
   assert.equal(shelves.shelveBook(db, admin.id, b.id, null).shelf, null, 'taken off the shelf');
 });
+
+test('sorting a donation: Quick add tells each book’s genre and the shelves set up for it (main genre first)', async () => {
+  process.env.OPENLIBRARY_BASE = 'http://127.0.0.1:9'; process.env.GOOGLE_BOOKS_BASE = 'http://127.0.0.1:9'; process.env.APPLE_BOOKS_BASE = 'http://127.0.0.1:9';
+  const { db, admin } = setup();
+  const g = (name: string) => (db.prepare('SELECT id FROM genres WHERE name = ?').get(name) as any).id;
+  const mixed = shelves.createShelf(db, admin.id, { name: 'Shelf A', genre_ids: [g('Science fiction'), g('Fantasy')] }).id;
+  const fantasy = shelves.createShelf(db, admin.id, { name: 'Shelf B', genre_ids: [g('Fantasy')] }).id;
+  const dragon = book(db, 'Dragon', 0, { isbn: '9780545349239', primary_genre_id: g('Fantasy') });
+  db.prepare('INSERT INTO edition_genres (edition_id, genre_id) VALUES (?, ?)').run(dragon.id, g('Science fiction'));
+  book(db, 'No Genre', 0, { isbn: '9780440414803' });
+  const r: any = await quickAdd(db, admin, { isbn: '9780545349239' });
+  assert.equal(r.status, 'copy_added');
+  assert.equal(r.placement.genre, 'Fantasy');
+  assert.deepEqual(r.placement.shelves.map((s: any) => s.name).sort(), ['Shelf A', 'Shelf B']);
+  assert.ok([mixed, fantasy].includes(r.placement.shelves[0].id));
+  const none: any = await quickAdd(db, admin, { isbn: '9780440414803' });
+  assert.deepEqual(none.placement, { genre: null, genres: [], shelves: [] }, 'no genre: no recommendation');
+  const again: any = await quickAdd(db, admin, { isbn: '9780545349239' });
+  assert.equal(again.status, 'already_have'); assert.equal(again.placement.genre, 'Fantasy', 'also for a book already in the library');
+});

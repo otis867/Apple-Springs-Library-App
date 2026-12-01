@@ -177,6 +177,13 @@ shelf*. If the book has several copies, tick which ones are going on the shelf. 
 copies to add, and puts them straight on the shelf. (To fill a whole shelf at once, Quick add is quicker: scan each book
 and choose “move it here”.)
 
+## Sorting a donation (Quick add)
+Got a big box of books? *Quick add* → **Sort a donation**. Scan each book: it's added to the catalog as usual, and you
+see its **genre in big letters** and the shelf it **goes on** (the shelf whose ticked genres include it — see Shelf
+genres below), with a **Put it on …** button. Tick **Put each book on its shelf automatically** to skip the click.
+A running count shows how many books of each genre you've sorted and where they went. A book with no genre, or a
+genre no shelf is set up for, says so — it's still added, just not on a shelf.
+
 ## Shelf genres (“wrong shelf?”)
 When you add or edit a shelf (*Shelves & locations* → **Add a shelf** or **Edit name, notes and genres**, or **New
 shelf…** in Quick add) you can tick the **genres that go on it** — for example Shelf 1: Fantasy and Science fiction.

@@ -229,3 +229,9 @@ label.btn:has(.file-hidden:focus-visible) { outline: 3px solid var(--focus); out
 .genre-pick-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 4px 12px; }
 .genre-pick { font-weight: 400; display: flex; align-items: center; gap: 6px; }
 [hidden] { display: none !important; }
+
+/* Quick add: sorting a donation */
+.donation-card .shelf-name { font-size: 1.3rem; font-weight: 700; }
+.placement { margin-top: 6px; padding: 10px 12px; border: 2px solid var(--brand); border-radius: var(--radius); background: var(--surface); }
+.placement-genre { font-size: 1.6rem; font-weight: 700; line-height: 1.2; }
+.placement-shelf { font-size: 1.15rem; margin-top: 2px; }

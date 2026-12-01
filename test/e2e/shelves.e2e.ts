@@ -168,3 +168,32 @@ test('a book already in the catalog: “Put on a shelf” on its page, including
   await page.getByText(/Added 2 copies \(.+\) on “Fiction A”\./).waitFor();
   assert.equal((db.prepare(`SELECT COUNT(*) n FROM copies c JOIN shelves s ON s.id = c.shelf_id WHERE c.edition_id = ? AND s.name = 'Fiction A'`).get(none) as any).n, 2);
 });
+
+test('Quick add → Sort a donation: each book shows its genre and its shelf; one click or automatic shelving', async () => {
+  const g = (name: string) => (db.prepare('SELECT id FROM genres WHERE name = ?').get(name) as any).id;
+  createEdition(db, 1, { title: 'Donated Dragons', authors: 'Kind Donor', isbn: '9780062315007', primary_genre_id: g('Fantasy'), confirm_distinct_reason: 'test' });
+  createEdition(db, 1, { title: 'Donated Detective', authors: 'Kind Donor', isbn: '9780307474278', primary_genre_id: g('Mystery'), confirm_distinct_reason: 'test' });
+  createEdition(db, 1, { title: 'Donated Puzzle', authors: 'Kind Donor', isbn: '9780141439518', confirm_distinct_reason: 'test' });
+  await page.goto(`${base}/#/catalog/quick`);
+  await page.getByRole('tab', { name: 'Sort a donation' }).click();
+  await page.getByText('Sorting a donation').waitFor();
+  await scan('9780062315007');
+  const first = page.locator('.placement').first();
+  await first.locator('.placement-genre', { hasText: 'Fantasy' }).waitFor();
+  assert.match(await first.innerText(), /Goes on Fantasy shelf/);
+  await first.getByRole('button', { name: 'Put it on Fantasy shelf' }).click();
+  await first.getByText('✓ Put on Fantasy shelf').waitFor();
+  const shelfOf = (t: string) => (db.prepare(`SELECT s.name FROM copies c JOIN editions e ON e.id = c.edition_id LEFT JOIN shelves s ON s.id = c.shelf_id WHERE e.title = ? ORDER BY c.id DESC`).get(t) as any)?.name ?? null;
+  assert.equal(shelfOf('Donated Dragons'), 'Fantasy shelf');
+  // Automatic: the next book goes straight onto its shelf.
+  await page.getByLabel('Put each book on its shelf automatically').check();
+  await scan('9780307474278');
+  await page.locator('.placement').first().getByText('✓ Put on Mystery shelf').waitFor();
+  assert.equal(shelfOf('Donated Detective'), 'Mystery shelf');
+  // No genre: says so; the book is still added, not on a shelf.
+  await scan('9780141439518');
+  await page.locator('.placement').first().locator('.placement-genre', { hasText: 'Genre not known' }).waitFor();
+  assert.equal(shelfOf('Donated Puzzle'), null);
+  await page.getByText('3 books sorted so far.').waitFor();
+  assert.match(await page.locator('.donation-card').innerText(), /Fantasy 1[\s\S]*Put on: .*Fantasy shelf 1/);
+});

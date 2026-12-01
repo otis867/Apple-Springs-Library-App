@@ -13,15 +13,17 @@ import { withdrawCopy } from './circulation.js';
 import { eraseBook } from './deleteBook.js';
 import { audit } from './audit.js';
 import { AppError } from '../lib/errors.js';
-import { shelfOf, shelfIdOrNull, shelfWarning, type ShelfWarning } from './shelves.js';
+import { shelfOf, shelfIdOrNull, shelfWarning, bookPlacement, type ShelfWarning } from './shelves.js';
 import type { StaffUser } from './auth.js';
 
 export type QuickAddResult =
-  | { status: 'copy_added' | 'created'; edition_id: number; title: string; authors: string | null; copy_code: string; details?: number; first_copy?: boolean; shelf_warning?: ShelfWarning | null }
+  | { status: 'copy_added' | 'created'; edition_id: number; title: string; authors: string | null; copy_code: string; details?: number; first_copy?: boolean; shelf_warning?: ShelfWarning | null; placement?: Placement }
   | { status: 'needs_details'; isbn: string; reason: string; store_code?: string }
   | { status: 'needs_isbn'; store_code: string; reason: string }
   | { status: 'needs_review'; isbn: string; reason: string; candidates: { id: number; title: string }[] }
-  | { status: 'already_have'; edition_id: number; title: string; authors: string | null; copies: { copy_code: string; status: string; shelf: string | null; shelf_id: number | null }[] };
+  | { status: 'already_have'; edition_id: number; title: string; authors: string | null; copies: { copy_code: string; status: string; shelf: string | null; shelf_id: number | null }[]; placement?: Placement };
+/** The book's genre and the shelves set up for it (for sorting a donation). */
+type Placement = ReturnType<typeof bookPlacement>;
 
 type Input = { isbn: string; store_code?: string | null; shelf_id?: number | string | null; shelf_location?: string; replacement_cost?: string | number | null; add_copy?: boolean };
 
@@ -29,10 +31,10 @@ type Input = { isbn: string; store_code?: string | null; shelf_id?: number | str
 function existingBook(db: DB, staff: StaffUser, editionId: number, input: Input): QuickAddResult {
   const e = db.prepare('SELECT id, title, authors FROM editions WHERE id = ?').get(editionId) as any;
   const copies = db.prepare(`SELECT c.copy_code, c.status, c.shelf_id, ${shelfOf('c')} shelf FROM copies c WHERE c.edition_id = ? AND c.status <> 'withdrawn' ORDER BY c.id`).all(e.id) as any[];
-  if (copies.length && !input.add_copy) return { status: 'already_have', edition_id: e.id, title: e.title, authors: e.authors, copies };
+  if (copies.length && !input.add_copy) return { status: 'already_have', edition_id: e.id, title: e.title, authors: e.authors, copies, placement: bookPlacement(db, e.id) };
   const [code] = addCopies(db, staff.id, e.id, 1, { shelf_id: input.shelf_id, shelf_location: input.shelf_location, replacement_cost: input.replacement_cost ?? null });
   return { status: 'copy_added', edition_id: e.id, title: e.title, authors: e.authors, copy_code: code, first_copy: !copies.length,
-    shelf_warning: shelfWarning(db, e.id, shelfIdOrNull(db, input.shelf_id)) };
+    shelf_warning: shelfWarning(db, e.id, shelfIdOrNull(db, input.shelf_id)), placement: bookPlacement(db, e.id) };
 }
 
 export async function quickAdd(db: DB, staff: StaffUser, input: Input, opts: { awaitCover?: boolean } = {}): Promise<QuickAddResult> {
@@ -74,7 +76,7 @@ export async function quickAdd(db: DB, staff: StaffUser, input: Input, opts: { a
     if (opts.awaitCover) await p;
   }
   return { status: 'created', edition_id: id, title: fields.title!, authors: fields.authors ?? null, copy_code: code, details: Object.keys(fields).length,
-    shelf_warning: shelfWarning(db, id, shelfIdOrNull(db, input.shelf_id)) };
+    shelf_warning: shelfWarning(db, id, shelfIdOrNull(db, input.shelf_id)), placement: bookPlacement(db, id) };
 }
 
 /** Undo a quick add: the copy is withdrawn (IDs are never reused); an edition left with no copies is archived. */
