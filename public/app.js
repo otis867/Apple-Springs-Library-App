@@ -201,7 +201,14 @@ async function dashboardView() {
   const d = await get('/api/dashboard');
   const s = d.stats;
   const stat = (n, l, href) => h('a', { class: 'stat', href: href ?? '#/' }, h('div', { class: 'n' }, n), h('div', { class: 'l' }, l));
-  return page('Dashboard',
+  // Every August, on the library computer: time to move grades up for the new school year.
+  const reminder = d.year_end_reminder ? h('div', { class: 'alert warn year-end-reminder', role: 'status' },
+    h('strong', {}, '📅 New school year'), h('div', {}, d.year_end_reminder.text),
+    h('div', { class: 'row', style: 'margin-top:8px' },
+      h('a', { class: 'btn primary', href: '#/year-end' }, 'Open End of year'),
+      h('button', { type: 'button', onclick: async () => { await post('/api/year-end/reminder', { action: 'snooze' }); reload(); } }, 'Remind me next week'),
+      h('button', { type: 'button', onclick: async () => { await post('/api/year-end/reminder', { action: 'done' }); reload(); } }, 'Already done this year'))) : null;
+  return page('Dashboard', reminder,
     h('div', { class: 'grid' }, stat(s.copies_total, 'Physical copies', '#/copies'), stat(s.editions_total, 'Titles / editions', '#/catalog'),
       stat(s.copies_available, 'Available copies', '#/copies'), stat(s.copies_checked_out, 'Checked out', '#/reports/overdue'),
       stat(s.loans_overdue, 'Overdue loans', '#/reports/overdue'), stat(money(s.fines_outstanding_cents), 'Outstanding fines', '#/reports/fees'),

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.33.0 — Yearly “move grades up” reminder
+- **Every year from August 1st, the Dashboard on the library computer** reminds staff to move every student up a grade
+  (and graduate the seniors) on the End of year page — **Open End of year**, **Remind me next week**, or **Already done
+  this year**. It goes away by itself once grades have been moved up (any time since June 1st). It shows only on the
+  library computer itself, to staff who can change grades — never on phones or Chromebooks.
+- Installing this after August doesn't set it off right away: the first reminder is next August.
+
 ## 0.32.1 — Shared computers
 - **The student catalog no longer remembers the grade choice** (or “Only show books for my grade”) on the computer —
   reloading the page or signing out starts fresh for the next student. Choices saved by 0.32.0 are removed.

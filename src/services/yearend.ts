@@ -100,8 +100,39 @@ export function promoteGrades(db: DB, staffId: number, map: Record<string, strin
     }
     archived = archiveFinishedGraduates(db, staffId).archived;
     still_have_books = graduated - archived;
+    db.prepare(`INSERT INTO settings (key, value) VALUES ('grades_last_promoted', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`)
+      .run(`${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`);
     audit(db, { staffId, action: 'borrower.grades_promoted', entityType: 'borrower', entityId: null,
       details: { map: Object.fromEntries(pairs), changed, graduated, class: graduated ? cls : null, still_have_books } });
   }).immediate();
   return { changed, graduated, archived, still_have_books, class: cls };
+}
+
+// ------------------------------------------------------------------ yearly reminder (library computer only)
+/**
+ * From August 1st each year, the Dashboard on the library computer reminds staff to move grades up (End of year →
+ * Change grades). It stops once grades have been moved up since June 1st, when staff say it's done this year, or for a
+ * week when snoozed. It ends for the year on December 31st.
+ */
+const getS = (db: DB, k: string) => (db.prepare('SELECT value FROM settings WHERE key = ?').get(k) as any)?.value as string | undefined;
+const setS = (db: DB, k: string, v: string) => db.prepare(`INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`).run(k, v);
+const localDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+export function yearEndReminder(db: DB, now = new Date()) {
+  if (now.getMonth() < 7) return null;                                     // before August
+  const year = String(now.getFullYear());
+  const promoted = (getS(db, 'grades_last_promoted') ?? '') >= `${year}-06-01`;
+  if (promoted || getS(db, 'year_end_reminder_done') === year) return null;
+  const snooze = getS(db, 'year_end_reminder_snooze');
+  if (snooze && snooze > localDay(now)) return null;
+  return { year, text: `Time to move every student up a grade (and graduate the ${year} seniors) on the End of year page.` };
+}
+
+/** “Already done this year” or “Remind me next week”. */
+export function answerYearEndReminder(db: DB, staffId: number, action: unknown, now = new Date()) {
+  if (action === 'done') setS(db, 'year_end_reminder_done', String(now.getFullYear()));
+  else if (action === 'snooze') setS(db, 'year_end_reminder_snooze', localDay(new Date(now.getTime() + 7 * 86400_000)));
+  else throw badRequest('Choose “done” or “snooze”.');
+  audit(db, { staffId, action: `year_end_reminder.${action}`, entityType: 'setting', entityId: 'year_end_reminder' });
+  return { ok: true };
 }

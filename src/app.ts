@@ -48,7 +48,7 @@ const messagingStatus = messaging.messagingStatus;
 
 const COOKIE = 'asl_session';
 const PUBLIC_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
-export const APP_VERSION = '0.32.1';
+export const APP_VERSION = '0.33.0';
 
 declare global { namespace Express { interface Request { user?: auth.StaffUser; token?: string } } }
 
@@ -450,7 +450,13 @@ export function createApp(db: DB, opts: { clock?: () => Date; onRestart?: () => 
   });
 
   // ----------------------------------------------------------- dashboard & status
-  app.get('/api/dashboard', needs('dashboard.view'), wrap(req => ({ ...reports.dashboard(db, now()), flags_open: req.user!.permissions.has('flags.review') ? flags.openCount(db) : null })));
+  app.get('/api/dashboard', needs('dashboard.view'), wrap(req => ({ ...reports.dashboard(db, now()), flags_open: req.user!.permissions.has('flags.review') ? flags.openCount(db) : null,
+    // The yearly “move grades up” reminder: only on the library computer itself, for staff who can do it.
+    year_end_reminder: isLoopback(req) && req.user!.permissions.has('borrowers.edit') ? yearend.yearEndReminder(db, now()) : null })));
+  app.post('/api/year-end/reminder', needs('borrowers.edit'), wrap(req => {
+    if (!isLoopback(req)) throw new AppError(403, 'host_only', 'The yearly reminder is answered at the library computer itself.');
+    return yearend.answerYearEndReminder(db, req.user!.id, req.body?.action, now());
+  }));
   app.get('/api/status', needs('dashboard.view'), wrap(() => {
     let dbOk = true; try { db.prepare('PRAGMA quick_check').get(); } catch { dbOk = false; }
     const q = (sql: string) => db.prepare(sql).get() as any;

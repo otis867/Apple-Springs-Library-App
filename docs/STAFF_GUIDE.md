@@ -237,6 +237,9 @@ a username yet get a card without sign-in details.
    archived in the same step and stays visible under *Students → Graduates*, by class year. A graduate who still has a
    library book stays active (shown as “still has books”, and can't borrow more) and is archived by itself when the last
    book comes back. Then re-import the new class lists if you like.
+**Yearly reminder:** every year from **August 1st**, the Dashboard on the library computer (only there — not on
+phones or Chromebooks) shows **New school year — time to move every student up a grade**. It goes away once grades
+have been moved up, or click **Already done this year**, or **Remind me next week**.
 The **Year-end summary** report (Reports) gives totals, most borrowed titles, and checkouts by genre and grade.
 
 ## Charts and the "Books nobody reads" report
