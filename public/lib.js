@@ -210,10 +210,55 @@ export function cameraScanButton(label, onScan, opts = {}) {
   return { button, box };
 }
 
-async function startCamera(box, onScan, opts = {}) {
+/**
+ * The back camera that can focus up close. Phones with several back cameras (most Androids) often hand the browser the
+ * wide-angle one, which has a fixed focus and can't read a barcode held near it. Android names them like
+ * “camera2 0, facing back” (the main camera) and “camera2 2, facing back” (wide-angle), so the main one is the back
+ * camera with the lowest number, skipping any named wide/ultra/tele/macro/depth. Exported for tests.
+ */
+export function pickBackCamera(devices) {
+  const cams = devices.filter(d => d.kind === 'videoinput');
+  const back = cams.filter(d => /back|rear|environment/i.test(d.label));
+  const usable = back.filter(d => !/ultra|wide|tele|macro|depth|infrared|\bir\b/i.test(d.label));
+  const list = usable.length ? usable : back;
+  if (!list.length) return null;
+  const num = (d) => { const m = d.label.match(/camera2?\s*(\d+)/i) ?? d.label.match(/(\d+)/); return m ? Number(m[1]) : 99; };
+  return [...list].sort((a, b) => num(a) - num(b))[0];
+}
+const CAM_KEY = 'asl-camera';
+/** Keep refocusing (continuous autofocus) where the camera allows it. */
+async function keepFocusing(track) {
+  try {
+    const caps = track.getCapabilities?.() ?? {};
+    if (caps.focusMode?.includes('continuous')) await track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] });
+  } catch { /* the browser or camera can't: it focuses by itself */ }
+}
+/** The back camera with autofocus on; `deviceId` to use a particular one (Switch camera). */
+async function openBackCamera(deviceId) {
+  const size = { width: { ideal: 1920 }, height: { ideal: 1080 } };
+  let stream = await navigator.mediaDevices.getUserMedia({ video: deviceId ? { deviceId: { exact: deviceId }, ...size } : { facingMode: 'environment', ...size }, audio: false });
+  if (!deviceId && /Android/i.test(navigator.userAgent)) {
+    // Now that camera access is allowed, the cameras have names: switch to the main back camera if we got another.
+    try {
+      const saved = (() => { try { return localStorage.getItem(CAM_KEY); } catch { return null; } })();
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const want = devices.find(d => d.kind === 'videoinput' && d.deviceId === saved) ?? pickBackCamera(devices);
+      const have = stream.getVideoTracks()[0]?.getSettings?.().deviceId;
+      if (want && want.deviceId && want.deviceId !== have) {
+        stream.getTracks().forEach(t => t.stop());
+        stream = await navigator.mediaDevices.getUserMedia({ video: { deviceId: { exact: want.deviceId }, ...size }, audio: false });
+      }
+    } catch { /* keep the camera we have */ }
+  }
+  const track = stream.getVideoTracks()[0];
+  if (track) await keepFocusing(track);
+  return stream;
+}
+
+async function startCamera(box, onScan, opts = {}, deviceId = null) {
   clear(box);
   let stream;
-  try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false }); }
+  try { stream = await openBackCamera(deviceId); }
   catch { box.append(alertBox('warn', 'Camera unavailable or permission denied. Type the ID instead.', 'On a phone, allow camera access for this site in the browser settings.')); return; }
   const stopTracks = () => stream.getTracks().forEach(t => t.stop());
   let det;
@@ -224,9 +269,25 @@ async function startCamera(box, onScan, opts = {}) {
   video.srcObject = stream;
   const status = h('p', { class: 'small muted', 'aria-live': 'polite' }, opts.hint ?? 'Point the camera at the barcode and hold steady.');
   const stop = () => { stopTracks(); clear(box); };
-  box.append(video, status, h('div', {}, h('button', { type: 'button', onclick: stop }, 'Stop camera')));
+  // Blurry? Tap the picture to refocus; or try the next back camera (remembered on this device).
+  const track = stream.getVideoTracks()[0];
+  video.addEventListener('click', () => { if (track) keepFocusing(track); status.textContent = 'Refocusing… hold the barcode about a hand’s width from the camera.'; });
+  const cams = (await navigator.mediaDevices.enumerateDevices().catch(() => [])).filter(d => d.kind === 'videoinput' && d.deviceId);
+  const backs = cams.filter(d => /back|rear|environment/i.test(d.label));
+  const choices = backs.length > 1 ? backs : cams.length > 1 ? cams : [];
+  const switchBtn = choices.length > 1 ? h('button', { type: 'button', onclick: () => {
+    const cur = track?.getSettings?.().deviceId, i = choices.findIndex(d => d.deviceId === cur);
+    const next = choices[(i + 1) % choices.length];
+    try { localStorage.setItem(CAM_KEY, next.deviceId); } catch { /* this visit only */ }
+    stopTracks(); startCamera(box, onScan, opts, next.deviceId);
+  } }, 'Switch camera') : null;
+  box.append(...[video, status, h('div', { class: 'row' }, h('button', { type: 'button', onclick: stop }, 'Stop camera'), switchBtn),
+    switchBtn ? h('p', { class: 'small muted' }, 'Blurry? Tap the picture to refocus, or press Switch camera to try another camera.') : null].filter(Boolean));
   video.play().catch(() => {});
-  let last = '', lastAt = 0, waiting = '', waitingSince = 0;
+  // The same barcode counts again only after it has left the camera's view (put that book down, pick up the next
+  // copy) — never just because it stayed in view. lastSeen: when the last scanned barcode was last in view.
+  let last = '', lastAt = 0, lastSeen = 0, waiting = '', waitingSince = 0;
+  const GONE_MS = 1500;
   const loop = async () => {
     if (!video.isConnected) { stopTracks(); return; }     // page changed: turn the camera off
     try {
@@ -241,8 +302,9 @@ async function startCamera(box, onScan, opts = {}) {
         waiting = '';
         const v = best;
         if (opts.accept && !opts.accept(v)) { status.textContent = opts.rejectHint ?? `Ignored ${v}`; }
+        else if (v === last && Date.now() - lastSeen < GONE_MS) { lastSeen = Date.now(); }     // still the same book in view
         else if (v !== last || Date.now() - lastAt > (opts.repeatMs ?? 3000)) {
-          last = v; lastAt = Date.now(); status.textContent = `Scanned ${v}`; navigator.vibrate?.(80);
+          last = v; lastAt = lastSeen = Date.now(); status.textContent = `Scanned ${v}`; navigator.vibrate?.(80);
           // Keep the picture too: for older paperbacks the app reads the printed ISBN from it.
           const frame = await pictureForReading(video).catch(() => null);
           if (opts.once) { stop(); onScan(v, frame); return; }
@@ -293,7 +355,7 @@ export function pictureButton(label, box, onPicture) {
   return h('button', { type: 'button', onclick: async () => {
     clear(box);
     let stream;
-    try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false }); }
+    try { stream = await openBackCamera(); }
     catch { box.append(alertBox('warn', 'Camera unavailable or permission denied.')); return; }
     const video = h('video', { class: 'cam', autoplay: true, playsinline: true, muted: true, 'aria-label': 'Camera preview' });
     video.muted = true; video.srcObject = stream; video.play().catch(() => {});

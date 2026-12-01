@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.34.4 — Quick add on phones; Android camera focus
+- **Fixed: one book could be added 3 times in Quick add.** The camera (“keeps scanning”) re-read a barcode every few
+  seconds while it stayed in view, and each repeat asked “Already in the library?” with only add/move buttons. Now a
+  barcode counts again only after it has left the camera's view (put the book down, pick up the next copy), and a book
+  scanned again while its question is waiting just points at that question.
+- **Simpler “Already in the library” question:** “You already have 1 copy. Add this one as another copy?” —
+  **Add as a copy** or **Cancel** (no more “It's AS0001 — move it here”). While filling a shelf, **Put ours on Shelf 3**
+  shelves your one existing copy instead.
+- **Quick add fits a phone:** the explanation folds into **How this works**, the replacement cost moves into
+  **More options**, the camera picture is smaller, and the buttons are full-width and easy to tap.
+- Removed a stray “null” that showed under the camera's Stop button.
+- **The barcode camera now focuses on Android phones with several back cameras.** The browser often handed over the
+  wide-angle camera, which can't focus up close; the scanner now switches to the main back camera and turns
+  continuous autofocus on (also for “Take a picture” on computers).
+- **Tap the picture to refocus**, and **Switch camera** cycles through the back cameras (the choice is remembered on
+  that phone).
+
 ## 0.34.3 — Fix: library wouldn't open on Windows (applesprings-library.local)
 - **0.34.2 broke the library's name on Windows:** its new “no IPv6 address” (NSEC) Bonjour answer made Windows decide
   that applesprings-library.local didn't exist, so Edge showed “Hmmm… can't reach this page”

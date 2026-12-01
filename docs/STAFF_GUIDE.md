@@ -12,6 +12,9 @@ Enter for you. If a label won't scan, type the ID (e.g. `AS0042`).
 
 **Scanning with a phone or tablet camera:** tap **Use camera**, allow camera access, and hold the barcode in view.
 This works on iPhone and Android (any browser). The phone must be on the same Wi-Fi as the library computer.
+Blurry picture? Hold the barcode about a hand's width from the camera and **tap the picture** to refocus. On phones with
+several back cameras, the library picks the main one (the wide-angle camera can't focus up close); if it's still blurry,
+press **Switch camera** until the barcode is sharp — the phone remembers that choice.
 
 **Setting up a phone (once):** the first time the library starts, it asks whether phones on the same Wi-Fi may use it —
 choose **Allow** (or later: **Connect a phone** → **Turn on phone & Chromebook access**). Phones and student Chromebooks
@@ -153,10 +156,11 @@ catalog is scanned by its store barcode at Check out or Return, a box asks for t
 3. When the shelf is done, click **Done with this shelf**. It moves to the next shelf in your list, or, after the last
    one, offers a new shelf with the next name filled in (“Shelf 2”, “Shelf 3”…). Carry on scanning.
 
-**A book that's already in the library** isn't added again by itself. Its line asks: if the book in your hand is one of
-its copies (check the library label inside), click **It's AS0012 — move it here** and that copy moves to this shelf. If
-it's an extra copy, click **It's another copy — add it**. The shelf you're filling is remembered on that computer, so
-after a break you carry on where you were.
+**A book that's already in the library** isn't added again by itself. It asks **Add this one as another copy?** —
+click **Add as a copy**, or **Cancel** if you scanned it by mistake. While filling a shelf, if the library has one copy
+and it isn't on that shelf yet, **Put ours on Shelf 3** shelves it instead of adding a duplicate. With the camera, a
+book counts once while it's in view — to add a second copy of the same book, put the first down and hold up the next.
+The shelf you're filling is remembered on that computer, so after a break you carry on where you were.
 
 Books the lookup services don't know are kept in **Needs details**: click one later to finish it on *Add a book*.
 **Undo** on a line erases a mistaken scan (and the book, if that scan added it). **Print labels for these** prints labels for everything added this session.
@@ -175,7 +179,7 @@ To close it, click **Staff** in the corner and sign in.
 Open the book (*Catalog* → the book) and click **Put on a shelf**. Choose the shelf, or type a name under *Or make a new
 shelf*. If the book has several copies, tick which ones are going on the shelf. A book with no copies yet asks how many
 copies to add, and puts them straight on the shelf. (To fill a whole shelf at once, Quick add is quicker: scan each book
-and choose “move it here”.)
+and choose “Put ours on …”.)
 
 ## Sorting a donation (Quick add)
 Got a big box of books? *Quick add* → **Sort a donation**. Scan each book: it's added to the catalog as usual, and you

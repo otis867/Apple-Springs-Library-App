@@ -53,11 +53,12 @@ test('fill Shelf 1, answer “already in the library”, then move on to Shelf 2
   await scan('9780440414803');
   await page.getByText('Added “Holes”').waitFor();
   await page.getByText('1 book scanned onto this shelf so far').waitFor();
-  // A book that already has a copy: asks; the one in hand is that copy → move it here.
+  // A book that already has a copy: asks; the one in hand is that copy → put ours on this shelf.
   await scan('9780142401200');
   await page.getByText('Already in the library: “The Westing Game”').waitFor();
-  await page.getByRole('button', { name: `It’s ${westingCopy} — move it here` }).click();
-  await page.getByText('Moved “The Westing Game” to Shelf 1').waitFor();
+  assert.match(await page.locator('.alert', { hasText: 'Already in the library' }).innerText(), /You already have 1 copy\. Add this one as another copy\?/);
+  await page.getByRole('button', { name: 'Put ours on Shelf 1' }).click();
+  await page.getByText('Put “The Westing Game” on Shelf 1').waitFor();
   await page.getByText('2 books scanned onto this shelf so far').waitFor();
 
   // Done with this shelf → a new shelf, name suggested.
@@ -66,7 +67,7 @@ test('fill Shelf 1, answer “already in the library”, then move on to Shelf 2
   await dlg().getByRole('button', { name: 'Add and start filling it' }).click();
   await page.locator('.shelf-name', { hasText: 'Shelf 2' }).waitFor();
   await scan('9780142401200');
-  await page.getByRole('button', { name: 'It’s another copy — add it' }).click();
+  await page.getByRole('button', { name: 'Add as a copy' }).click();
   await page.getByText('Another copy of “The Westing Game”').waitFor();
 
   const shelfOf = (code: string) => (db.prepare('SELECT s.name FROM copies c JOIN shelves s ON s.id = c.shelf_id WHERE c.copy_code = ?').get(code) as any)?.name;
@@ -128,7 +129,7 @@ test('shelf genres: tick genres for a shelf; a book of another genre gets a “W
   await page.goto(`${base}/#/catalog/quick`);
   await page.locator('#fillshelf').selectOption({ label: 'Mystery shelf' });
   await scan('9780439456951');
-  await page.getByRole('button', { name: 'It’s another copy — add it' }).click();
+  await page.getByRole('button', { name: 'Add as a copy' }).click();
   await page.getByRole('button', { name: 'Move it to “Fantasy shelf”' }).click();
   await page.getByText(/Moved copy \w+ to “Fantasy shelf”/).waitFor();
   const last = (db.prepare(`SELECT s.name FROM copies c JOIN shelves s ON s.id = c.shelf_id WHERE c.edition_id = ? ORDER BY c.id DESC`).get(dragons) as any).name;

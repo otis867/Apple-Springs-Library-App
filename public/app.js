@@ -962,6 +962,8 @@ async function quickAddView() {
     h('p', { class: 'small muted', style: 'margin:6px 0' }, 'Shelves are matched by the genres ticked for them (Shelves & locations → Edit name, notes and genres).'), tally);
   // The top of the page describes the tab you're on.
   const intro = h('p', { class: 'quickadd-intro' });
+  // On a phone the explanation folds away (tap to read it); on a computer it's open.
+  const introBox = h('details', { class: 'quickadd-help', open: !matchMedia('(max-width: 700px)').matches }, h('summary', {}, 'How this works'), intro);
   const INTRO = {
     shelf: ['Fill your shelves one at a time: pick a shelf, scan every book on it, then click “Done with this shelf” and carry on with the next. ',
       'Each new book is saved straight away with everything the lookup finds, plus one copy on the shelf. If you scan a book that’s already in the library, it asks whether to move that copy here or add another copy. ',
@@ -1066,30 +1068,42 @@ async function quickAddView() {
     else announce(`${r.title}: ${genre}.${p.shelves.length ? ` Goes on ${p.shelves[0].name}.` : ''}`);
     return box;
   };
-  // A book already in the library: is the one in your hand one of its copies (move it here), or another copy?
+  // A book already in the library: add this one as another copy, or cancel.
+  const asking = new Map();                                       // book → its unanswered “already in the library” question
   const askAlreadyHave = (r, raw, store, here, replace) => {
-    const moveBtn = (c) => c.shelf_id != null && String(c.shelf_id) === here
-      ? h('span', { class: 'small' }, `${c.copy_code} is already on this shelf.`)
-      : h('button', { class: 'primary', onclick: async () => {
-          try {
-            const m = await put(`/api/copies/${c.copy_code}/shelf`, { shelf_id: here || null }); bump(here);
-            const moved = alertBox('ok', here ? `Moved “${r.title}” to ${shelfName(here)}` : `“${r.title}” is no longer on a shelf`, `copy ${c.copy_code}${c.status !== 'available' ? ` · status: ${c.status.replace(/_/g, ' ')}` : ''}`);
-            replace(m.shelf_warning ? h('div', {}, moved, shelfWarningBox(m.shelf_warning, c.copy_code)) : moved);
-            announce(m.shelf_warning ? `Moved ${r.title}. Wrong shelf? ${m.shelf_warning.message}` : `Moved ${r.title}`);
-          } catch (x) { alert(`${x.message} ${x.action ?? ''}`); }
-        } }, here ? `It’s ${c.copy_code} — move it here` : `It’s ${c.copy_code} — take it off its shelf`);
-    replace(alertBox('warn', `Already in the library: “${r.title}”`,
-      h('div', {}, r.authors ? `${r.authors} · ` : '', `${r.copies.length} cop${r.copies.length === 1 ? 'y' : 'ies'}: `,
-        r.copies.map((c, i) => [i ? '; ' : '', `${c.copy_code} (${c.shelf ?? 'not on a shelf'}${c.status !== 'available' ? `, ${c.status.replace(/_/g, ' ')}` : ''})`])),
-      h('div', { class: 'small', style: 'margin:6px 0 4px' }, mode === 'donation'
-        ? 'You already have this book. Add the donated one as another copy?'
-        : 'Is the book in your hand one of these, or another copy? Check the library label inside it if it has one.'),
-      h('div', { class: 'row' }, mode === 'donation' ? null : r.copies.map(moveBtn),
-        h('button', { onclick: async () => {
-          try { const r2 = await post('/api/quick-add', { isbn: raw, store_code: store, shelf_id: here, replacement_cost: cost.value, add_copy: true }); showAdded(r2, here, replace); }
+    // The same book scanned again while its question is still waiting: don't ask twice — point at the first one.
+    const open = asking.get(r.edition_id);
+    if (open?.isConnected) {
+      // One note per book (the newest), not a pile of them.
+      results.querySelectorAll(`[data-again="${r.edition_id}"]`).forEach(n => n.remove());
+      replace(h('div', { class: 'small muted', 'data-again': String(r.edition_id) }, `“${r.title}” scanned again — answer the question about it below.`));
+      open.classList.remove('flash'); void open.offsetWidth; open.classList.add('flash');
+      return;
+    }
+    const answered = (node) => { asking.delete(r.edition_id); replace(node); };
+    // Filling a shelf, and our only copy isn't on it yet: offer to shelve ours instead of adding a duplicate.
+    const ours = r.copies.length === 1 ? r.copies[0] : null;
+    const putOurs = mode !== 'donation' && here && ours && String(ours.shelf_id ?? '') !== here ? h('button', { onclick: async () => {
+      try {
+        const m = await put(`/api/copies/${ours.copy_code}/shelf`, { shelf_id: here }); bump(here);
+        const moved = alertBox('ok', `Put “${r.title}” on ${shelfName(here)}`, 'No new copy was added.');
+        answered(m.shelf_warning ? h('div', {}, moved, shelfWarningBox(m.shelf_warning, ours.copy_code)) : moved);
+        announce(`Put ${r.title} on ${shelfName(here)}`);
+      } catch (x) { alert(`${x.message} ${x.action ?? ''}`); }
+    } }, `Put ours on ${shelfName(here)}`) : null;
+    const n = r.copies.length;
+    const box = alertBox('warn', `Already in the library: “${r.title}”`,
+      h('div', { style: 'margin:2px 0 6px' }, `You already have ${n} cop${n === 1 ? 'y' : 'ies'}. Add this one as another copy?`),
+      h('div', { class: 'row answer-row' },
+        h('button', { class: 'primary', onclick: async () => {
+          try { asking.delete(r.edition_id); const r2 = await post('/api/quick-add', { isbn: raw, store_code: store, shelf_id: here, replacement_cost: cost.value, add_copy: true }); showAdded(r2, here, replace); }
           catch (x) { alert(`${x.message} ${x.action ?? ''}`); }
-        } }, 'It’s another copy — add it'))));
-    announce(`${r.title} is already in the library. Choose move or add.`);
+        } }, 'Add as a copy'),
+        h('button', { onclick: () => { answered(alertBox('info', `Cancelled — “${r.title}” wasn’t added.`)); announce('Cancelled'); inp.focus(); } }, 'Cancel'),
+        putOurs));
+    asking.set(r.edition_id, box);
+    replace(box);
+    announce(`${r.title} is already in the library. Add as a copy, or cancel.`);
   };
   async function processScan(raw, picture) {
     let row = h('div', { class: 'alert info' }, `Looking up ${raw}…`);
@@ -1125,7 +1139,7 @@ async function quickAddView() {
   const form = h('form', { class: 'row', onsubmit: (e) => { e.preventDefault(); const v = inp.value.trim(); if (v) { inp.value = ''; handle(v); } inp.focus(); } },
     h('div', { style: 'flex:1;min-width:220px' }, h('label', { for: 'quickisbn' }, 'Scan or type an ISBN'), Object.assign(inp, { id: 'quickisbn' })),
     h('button', { class: 'primary', type: 'submit' }, 'Add'));
-  const cam = cameraScanButton('Scan with camera (keeps scanning)', handle, { accept: (v) => isIsbnScan(v) || isStoreScan(v), repeatMs: 6000,
+  const cam = cameraScanButton('Scan with camera (keeps scanning)', handle, { accept: (v) => isIsbnScan(v) || isStoreScan(v), repeatMs: 2000,
     hint: 'Hold each book’s back-cover barcode up to the camera, one at a time.', rejectHint: 'That barcode isn’t a book barcode — use the main barcode on the back cover.' });
   if (cam) form.append(cam.button);
   // No barcode that works: search by title, then carry on as if its ISBN had been scanned.
@@ -1146,10 +1160,11 @@ async function quickAddView() {
     h('button', { type: 'button', onclick: () => newShelf() }, 'New shelf…')));
   drawMode();
   return page('Quick add',
-    intro,
+    introBox,
     modeTabs,
     Object.assign(shelfCard, { className: 'card shelf-card' }), donationCard,
-    h('div', { class: 'card' }, form, cam ? cam.box : null, h('div', { class: 'row', style: 'margin-top:8px' }, field('Replacement cost ($)', cost)), counter),
+    h('div', { class: 'card quickadd-scan' }, form, cam ? cam.box : null, counter,
+      h('details', { class: 'more-options' }, h('summary', {}, 'More options'), h('div', { class: 'row', style: 'margin-top:8px' }, field('Replacement cost ($)', cost)))),
     needsBox, results);
 }
 
@@ -1712,7 +1727,7 @@ async function shelvesView() {
           m.fits.slice(0, 2).map(f => h('button', { onclick: save(async () => put(`/api/copies/${m.copy_code}/shelf`, { shelf_id: f.id })) }, `Move to ${f.name}`)),
           h('button', { onclick: save(async () => post(`/api/copies/${m.copy_code}/shelf-ok`)) }, 'It belongs here')) } : null].filter(Boolean), o.misplaced)) : null,
     o.shelves.length ? o.shelves.map(shelfCard) : h('div', { class: 'card' }, h('p', { style: 'margin:0' }, 'No shelves yet. Add them here, or as you go in Quick add.')),
-    o.copies_not_on_a_shelf ? h('p', { class: 'small muted' }, `${o.copies_not_on_a_shelf} cop${o.copies_not_on_a_shelf === 1 ? 'y isn’t' : 'ies aren’t'} on a shelf yet. Scan them in Quick add (choose “move it here”), or set the shelf on the copy’s page.`) : null));
+    o.copies_not_on_a_shelf ? h('p', { class: 'small muted' }, `${o.copies_not_on_a_shelf} cop${o.copies_not_on_a_shelf === 1 ? 'y isn’t' : 'ies aren’t'} on a shelf yet. Scan them in Quick add while filling a shelf (choose “Put ours on …”), or use Put on a shelf on the book’s page.`) : null));
 }
 
 // ------------------------------------------------------------------ flagged books
