@@ -175,8 +175,13 @@ test('Quick add → Sort a donation: each book shows its genre and its shelf; on
   createEdition(db, 1, { title: 'Donated Detective', authors: 'Kind Donor', isbn: '9780307474278', primary_genre_id: g('Mystery'), confirm_distinct_reason: 'test' });
   createEdition(db, 1, { title: 'Donated Puzzle', authors: 'Kind Donor', isbn: '9780141439518', confirm_distinct_reason: 'test' });
   await page.goto(`${base}/#/catalog/quick`);
+  assert.match(await page.locator('.quickadd-intro').innerText(), /^Fill your shelves one at a time/);
   await page.getByRole('tab', { name: 'Sort a donation' }).click();
-  await page.getByText('Sorting a donation').waitFor();
+  await page.getByText('This donation').waitFor();
+  // The top of the page now describes sorting a donation, not filling shelves.
+  await page.getByRole('heading', { name: 'Quick add: sort a donation' }).waitFor();
+  const intro = await page.locator('.quickadd-intro').innerText();
+  assert.match(intro, /^Got a box of donated books\?/); assert.doesNotMatch(intro, /Fill your shelves/);
   await scan('9780062315007');
   const first = page.locator('.placement').first();
   await first.locator('.placement-genre', { hasText: 'Fantasy' }).waitFor();

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.34.1 — Donation tab has its own description
+- In Quick add, the heading and the description at the top follow the tab: **Sort a donation** shows “Quick add: sort a
+  donation” and explains sorting a donation; **Fill a shelf** shows the shelf-filling explanation. The donation box
+  under the tabs no longer repeats it.
+
 ## 0.34.0 — Sort a donation
 - **Quick add → Sort a donation.** Scan each book in a pile: it's added as usual, and you see its **genre** in big
   letters and the **shelf it goes on** (shelves whose genres include it; its main genre first, others listed), with

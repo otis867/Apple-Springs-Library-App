@@ -957,11 +957,22 @@ async function quickAddView() {
   const modeTabs = h('div', { class: 'tabs', role: 'tablist', 'aria-label': 'How are you adding books?' });
   const shelfCard = h('div');
   const donationCard = h('div', { class: 'card donation-card' },
-    h('div', { class: 'shelf-name' }, 'Sorting a donation'),
-    h('p', { style: 'margin:4px 0 8px' }, 'Scan each book: you’ll see its genre and the shelf set up for that genre. Books are added to the catalog as usual.'),
+    h('div', { class: 'shelf-name' }, 'This donation'),
     h('label', { for: 'auto-shelve', style: 'font-weight:400' }, autoShelve, ' Put each book on its shelf automatically'),
     h('p', { class: 'small muted', style: 'margin:6px 0' }, 'Shelves are matched by the genres ticked for them (Shelves & locations → Edit name, notes and genres).'), tally);
+  // The top of the page describes the tab you're on.
+  const intro = h('p', { class: 'quickadd-intro' });
+  const INTRO = {
+    shelf: ['Fill your shelves one at a time: pick a shelf, scan every book on it, then click “Done with this shelf” and carry on with the next. ',
+      'Each new book is saved straight away with everything the lookup finds, plus one copy on the shelf. If you scan a book that’s already in the library, it asks whether to move that copy here or add another copy. ',
+      'Books with no details found go to “Needs details” — nothing is saved with made-up information.'],
+    donation: ['Got a box of donated books? Scan each one: it’s added to the catalog with everything the lookup finds, and you see its genre in big letters and the shelf it goes on — click “Put it on …”, or tick “Put each book on its shelf automatically”. ',
+      'If you already have the book, it asks before adding another copy. Books with no details found go to “Needs details” — nothing is saved with made-up information.'],
+  };
   const drawMode = () => {
+    clear(intro).append(...INTRO[mode]);
+    const h1 = intro.closest('div')?.querySelector('h1');
+    if (h1) h1.textContent = mode === 'donation' ? 'Quick add: sort a donation' : 'Quick add';
     clear(modeTabs).append(...[['shelf', 'Fill a shelf'], ['donation', 'Sort a donation']].map(([k, label]) =>
       h('button', { type: 'button', role: 'tab', 'aria-selected': String(mode === k), onclick: () => { mode = k; drawMode(); inp.focus(); } }, label)));
     shelfCard.hidden = mode !== 'shelf'; donationCard.hidden = mode !== 'donation';
@@ -1135,10 +1146,7 @@ async function quickAddView() {
     h('button', { type: 'button', onclick: () => newShelf() }, 'New shelf…')));
   drawMode();
   return page('Quick add',
-    h('p', {}, h('strong', {}, 'Fill a shelf: '), 'pick a shelf, scan every book on it, then click “Done with this shelf” and carry on with the next. ',
-      h('strong', {}, 'Sort a donation: '), 'scan each book in the pile and see its genre and the shelf it goes on. ',
-      'Each new book is saved straight away with everything the lookup finds, plus one copy. If you scan a book that’s already in the library, it asks before adding another copy. ',
-      'Books with no details found go to “Needs details” — nothing is saved with made-up information.'),
+    intro,
     modeTabs,
     Object.assign(shelfCard, { className: 'card shelf-card' }), donationCard,
     h('div', { class: 'card' }, form, cam ? cam.box : null, h('div', { class: 'row', style: 'margin-top:8px' }, field('Replacement cost ($)', cost)), counter),
