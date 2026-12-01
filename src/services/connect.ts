@@ -49,7 +49,7 @@ export function connectStatus(port: number) {
   const file = readEnv(envFile());
   const pending = { host: file.HOST || running.host, https: !!file.TLS_CERT_FILE };
   const addresses = lanAddresses();
-  let certIps: string[] = [], certNames: string[] = [], caFingerprint: string | null = null;
+  let certIps: string[] = [], certNames: string[] = [], caFingerprint: string | null = null, caName: string | null = null;
   try {
     if (process.env.TLS_CERT_FILE) {
       const san = new X509Certificate(fs.readFileSync(process.env.TLS_CERT_FILE)).subjectAltName ?? '';
@@ -57,12 +57,17 @@ export function connectStatus(port: number) {
       certNames = [...san.matchAll(/DNS:([^,\s]+)/g)].map(m => m[1].toLowerCase());
     }
     const ca = caCertPath();
-    if (ca) caFingerprint = new X509Certificate(fs.readFileSync(ca)).fingerprint256.split(':').slice(0, 8).join(':');
+    if (ca) {
+      const c = new X509Certificate(fs.readFileSync(ca));
+      caFingerprint = c.fingerprint256.split(':').slice(0, 8).join(':');
+      // The name phones show for it (e.g. in iPhone's Certificate Trust Settings): fixed when it was made.
+      caName = /(?:^|\n)CN=([^\n]+)/.exec(c.subject)?.[1]?.trim() ?? null;
+    }
   } catch { /* unreadable certificate: reported as not ready */ }
   const network = running.host !== '127.0.0.1' && running.host !== 'localhost';
   const ready = network && running.https;
   return {
-    network, https: running.https, ready, port, addresses, cert_ips: certIps, ca_fingerprint: caFingerprint,
+    network, https: running.https, ready, port, addresses, cert_ips: certIps, ca_fingerprint: caFingerprint, ca_name: caName,
     own_ca: !!caCertPath(),
     needs_certificate_update: ready && !!caCertPath() && addresses.length > 0 && !addresses.some(a => certIps.includes(a)),
     restart_needed: pending.host !== running.host || pending.https !== running.https,

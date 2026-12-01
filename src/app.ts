@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import { fileURLToPath } from 'url';
+import compression from 'compression';
 import express, { type Request, type Response, type NextFunction } from 'express';
 import helmet from 'helmet';
 import path from 'path';
@@ -48,7 +49,7 @@ const messagingStatus = messaging.messagingStatus;
 
 const COOKIE = 'asl_session';
 const PUBLIC_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
-export const APP_VERSION = '0.34.1';
+export const APP_VERSION = '0.34.2';
 
 declare global { namespace Express { interface Request { user?: auth.StaffUser; token?: string } } }
 
@@ -69,6 +70,8 @@ export function createApp(db: DB, opts: { clock?: () => Date; onRestart?: () => 
                                             scriptSrc: ["'self'", "'wasm-unsafe-eval'"], connectSrc: ["'self'"], objectSrc: ["'none'"], frameAncestors: ["'none'"], upgradeInsecureRequests: null } },
     hsts: false,
   }));
+  // Pages, scripts and lists are sent compressed (the main app script: ~230 KB → ~50 KB) — quicker on phones' Wi-Fi.
+  app.use(compression());
   app.use(express.json({ limit: '8mb' }));
 
   // ----------------------------------------------------------- helpers
@@ -259,7 +262,8 @@ export function createApp(db: DB, opts: { clock?: () => Date; onRestart?: () => 
     // Staff laptops and desktops (e.g. a Windows ThinkPad) need the certificate too, with their own steps.
     const windows = /Windows NT/.test(ua), mac = /Macintosh/.test(ua) && !ios;
     const device = windows || mac ? 'computer' : 'phone';
-    const caName = `${esc(getSetting(db, 'school_name', 'School'))} Library Root CA`;
+    // The certificate's own name (what the phone shows), not today's school name — it may have changed since.
+    const caName = esc(st.ca_name ?? `${getSetting(db, 'school_name', 'School')} Library Root CA`);
     const windowsSteps = `<details${windows ? ' open' : ''} id="windows-steps"><summary><b>Windows computer</b> (Edge or Chrome)</summary><ol>
             <li>Click <b>Download certificate</b>, then open the downloaded <b>school-library-ca.crt</b> (Downloads folder) → <b>Open</b>.</li>
             <li>Click <b>Install Certificate…</b> → choose <b>Current User</b> → <b>Next</b>.</li>
@@ -275,7 +279,7 @@ export function createApp(db: DB, opts: { clock?: () => Date; onRestart?: () => 
     const iphone = `<details ${ios ? 'open' : ''}><summary><b>iPhone / iPad</b> (use Safari)</summary><ol>
             <li>Tap <b>Download certificate</b>, then <b>Allow</b>.</li>
             <li>Open <b>Settings</b> → tap <b>Profile Downloaded</b> near the top → <b>Install</b> → enter your passcode → <b>Install</b>.</li>
-            <li><b>Don’t skip this one:</b> <b>Settings → General → About → Certificate Trust Settings</b> → turn on <b>${esc(getSetting(db, 'school_name', 'School'))} Library Root CA</b>.</li>
+            <li><b>Don’t skip this one:</b> <b>Settings → General → About → Certificate Trust Settings</b> → turn on <b>${caName}</b>.</li>
             <li>Come back to this page — it continues by itself.</li></ol></details>`;
     const android = `<details ${ios || windows || mac ? '' : 'open'}><summary><b>Android</b></summary><ol>
             <li>Tap <b>Download certificate</b>.</li>
@@ -292,6 +296,17 @@ export function createApp(db: DB, opts: { clock?: () => Date; onRestart?: () => 
         ${windows ? windowsSteps + macSteps + iphone + android : mac ? macSteps + windowsSteps + iphone + android : ios ? iphone + android + windowsSteps + macSteps : android + iphone + windowsSteps + macSteps}
         <p class="small">Check it matches the library computer: <code>${esc(st.ca_fingerprint)}</code></p>
         <p class="small">Already did this on this ${device}? This page checks every few seconds and opens the library when it’s ready.</p>
+        ${st.needs_certificate_update ? `<div class="warn"><b>The library computer’s address has changed</b>, so its certificate doesn’t match yet.
+          On the library computer, open <b>Connect a phone</b> → <b>Update for the new address</b>, then come back here.</div>` : ''}
+        <details id="stuck"><summary><b>Still stuck on this page?</b></summary>
+          <ul>
+            ${ios ? `<li><b>Check the switch:</b> Settings → General → About → <b>Certificate Trust Settings</b> → <b>${caName}</b> must be <b>on</b> (green). Installing the profile alone isn’t enough.</li>` : ''}
+            <li>If you installed a library certificate before, it may be an old one. Compare the code above with the one on the library computer’s <b>Connect a phone</b> page; if they differ, delete the old one${ios ? ' (Settings → General → VPN &amp; Device Management)' : ''} and download it again.</li>
+            <li>Close the browser completely, open it again, and scan the QR code again.</li>
+          </ul>
+          <p><a class="btn" id="try" href="${esc(libUrl)}">Try opening the staff sign-in anyway</a></p>
+          <p class="small">If the ${device} trusts the certificate, the staff sign-in opens. If it shows “This connection is not private”, one of the steps above isn’t done yet.</p>
+        </details>
       </div>`;
     // Allow the https check image from this same computer (different scheme, so it needs naming here).
     const httpsOrigin = [/^[a-z0-9.-]+$/i.test(host) ? `https://${host}:${st.port}` : '', st.name_url ? st.name_url.replace(/\/$/, '') : ''].join(' ');

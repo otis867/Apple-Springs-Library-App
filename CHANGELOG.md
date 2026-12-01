@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.34.2 — Faster on iPhones; phone setup help
+- **iPhones no longer wait when looking up applesprings-library.local.** iPhones ask for the IPv6 address too; the
+  library now answers at once that it has none (an NSEC record, as Bonjour should), in reply to that question and
+  alongside every normal answer. Before, an iPhone could wait several seconds every time it looked the name up.
+- **Pages are sent compressed** (the main app script 228 KB → 65 KB), so they load faster over phones' Wi-Fi.
+- **Phone setup page:** names the certificate switch exactly as the certificate is called (it showed today's school
+  name, which can differ), warns when the library computer's address has changed, and has a **Still stuck?** section
+  (iPhone's Certificate Trust Settings switch, an old certificate, and a **Try opening the staff sign-in anyway** link).
+
 ## 0.34.1 — Donation tab has its own description
 - In Quick add, the heading and the description at the top follow the tab: **Sort a donation** shows “Quick add: sort a
   donation” and explains sorting a donation; **Fill a shelf** shows the shelf-filling explanation. The donation box

@@ -79,3 +79,20 @@ test('once the certificate is installed as a trusted root, Chrome accepts the li
     await page.getByRole('button', { name: 'Sign in' }).waitFor();
   } finally { await browser.close(); }
 });
+
+test('an iPhone that doesn’t trust the certificate yet: “Still stuck?” points at the Certificate Trust Settings switch and offers a direct link', async () => {
+  const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
+  const home = fs.mkdtempSync(path.join(tmp, 'home-'));
+  const browser = await chromium.launch({ env: { ...process.env, HOME: home } });
+  try {
+    const page = await (await browser.newContext({ userAgent: IPHONE })).newPage();
+    await page.goto(`${base}/phone-setup`, { waitUntil: 'domcontentloaded' });
+    assert.equal(await page.title(), 'Set up this phone');
+    await page.getByText('Still stuck on this page?').click();
+    const stuck = await page.locator('#stuck').innerText();
+    assert.match(stuck, /Certificate Trust Settings → Apple Springs ISD Library Root CA must be on/);
+    assert.match(stuck, /VPN & Device Management/);
+    assert.equal(await page.getByRole('link', { name: 'Try opening the staff sign-in anyway' }).getAttribute('href'), secure);
+    assert.equal(await page.locator('#steps').isVisible(), true, 'still showing the steps (not trusted yet)');
+  } finally { await browser.close(); }
+});
