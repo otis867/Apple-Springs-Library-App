@@ -33,10 +33,14 @@ async function showHome() {
 }
 // ------------------------------------------------------------------ books for my grade
 // The reader's age comes from their grade (grade + 5: 7th grade → 12): from their account when signed in, otherwise
-// the grade they pick here (remembered on this device). Books rated for that age come first; others are marked.
+// the grade they pick here. Books rated for that age come first; others are marked.
+// The choice is NOT remembered: computers and Chromebooks are shared, so the next student starts fresh (reloading the
+// page clears it too). Choices saved by version 0.32.0 are removed.
 const GRADE_KEY = 'asl-my-grade', ONLY_KEY = 'asl-only-my-grade';
-const stored = (k) => { try { return localStorage.getItem(k) ?? ''; } catch { return ''; } };
-const store = (k, v) => { try { localStorage.setItem(k, v); } catch { /* this visit only */ } };
+try { localStorage.removeItem(GRADE_KEY); localStorage.removeItem(ONLY_KEY); } catch { /* storage blocked */ }
+const choice = { [GRADE_KEY]: '', [ONLY_KEY]: '' };
+const stored = (k) => choice[k] ?? '';
+const store = (k, v) => { choice[k] = v; };
 const ordinal = (n) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th'}`;
 const gradeAge = (g) => /^\d{1,2}$/.test(String(g)) && +g >= 1 && +g <= 12 ? +g + 5 : null;
 const myGrade = () => (me?.age ? me.grade : stored(GRADE_KEY)) || '';
@@ -96,11 +100,24 @@ async function initStudent() {
   drawStudent(location.hash === '#me');
 }
 
+// Shared computers: after 15 minutes with nobody using the page, a signed-in student is signed out (the server
+// does the same), and the page starts fresh for the next student.
+const IDLE_MS = 15 * 60_000;
+let lastUse = Date.now();
+for (const ev of ['pointerdown', 'keydown', 'scroll', 'touchstart']) addEventListener(ev, () => { lastUse = Date.now(); }, { passive: true });
+setInterval(async () => {
+  if (!me || Date.now() - lastUse < IDLE_MS) return;
+  await api('POST', '/api/student/logout').catch(() => {});
+  me = null; store(GRADE_KEY, ''); store(ONLY_KEY, ''); form.reset();
+  clear(mine).append(note('info', 'You were signed out because nobody used this computer for 15 minutes.'));
+  drawStudent(); drawGradeBar(); showHome(); page = 1; run();
+}, 30_000);
+
 function drawStudent(open = false) {
   clear(bar);
   if (!me) return bar.append(h('button', { type: 'button', onclick: signInForm }, 'Student sign-in'));
   bar.append(h('span', { class: 'muted' }, `Hi, ${me.first_name}! `), h('button', { type: 'button', onclick: () => { clear(mine).append(myBooks()); mine.scrollIntoView(); } }, 'My books'), ' ',
-    h('button', { type: 'button', onclick: async () => { await api('POST', '/api/student/logout'); me = null; clear(mine); drawStudent(); drawGradeBar(); showHome(); run(); } }, 'Sign out'));
+    h('button', { type: 'button', onclick: async () => { await api('POST', '/api/student/logout'); me = null; store(GRADE_KEY, ''); store(ONLY_KEY, ''); clear(mine); drawStudent(); drawGradeBar(); showHome(); run(); } }, 'Sign out'));
   if (open) clear(mine).append(myBooks());
 }
 

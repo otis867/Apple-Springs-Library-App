@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.32.1 — Shared computers
+- **The student catalog no longer remembers the grade choice** (or “Only show books for my grade”) on the computer —
+  reloading the page or signing out starts fresh for the next student. Choices saved by 0.32.0 are removed.
+- **Students are signed out after 15 minutes without use**, and when the browser closes (instead of staying signed in
+  for up to 8 hours). The page says “You were signed out because nobody used this computer for 15 minutes.”
+
 ## 0.32.0 — Books for my grade
 - **Student catalog: books for the reader's grade come first.** Signed-in students' grade comes from their account;
   anyone else picks **My grade** (6th–12th, remembered on that device). Books rated up to their age (grade + 5)

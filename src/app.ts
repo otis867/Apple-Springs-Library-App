@@ -48,7 +48,7 @@ const messagingStatus = messaging.messagingStatus;
 
 const COOKIE = 'asl_session';
 const PUBLIC_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
-export const APP_VERSION = '0.32.0';
+export const APP_VERSION = '0.32.1';
 
 declare global { namespace Express { interface Request { user?: auth.StaffUser; token?: string } } }
 
@@ -89,8 +89,9 @@ export function createApp(db: DB, opts: { clock?: () => Date; onRestart?: () => 
     res.append('Set-Cookie', `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${isTls(req) ? '; Secure' : ''}`);
   // Students have their own cookie, which only ever unlocks /api/student/* (never staff pages).
   const STUDENT_COOKIE = 'asl_student';
+  // No Max-Age: the student sign-in ends when the browser closes (shared computers). Clearing it still sends Max-Age=0.
   const setStudentCookie = (req: Request, res: Response, token: string, maxAge: number) =>
-    res.append('Set-Cookie', `${STUDENT_COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${isTls(req) ? '; Secure' : ''}`);
+    res.append('Set-Cookie', `${STUDENT_COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax${maxAge <= 0 ? '; Max-Age=0' : ''}${isTls(req) ? '; Secure' : ''}`);
 
   app.get('/favicon.ico', (_req, res) => res.redirect(301, '/icons/icon-32.png'));
   // ----------------------------------------------------------- health (no private data)

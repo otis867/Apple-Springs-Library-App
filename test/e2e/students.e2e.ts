@@ -102,7 +102,7 @@ test('End of year: grade 12 → “Graduated”; Students → Graduates shows th
   await page.getByText(/Graduated — Class of \d{4}/).waitFor();
 });
 
-test('student catalog: pick “7th grade” → books for that grade first, older ones marked; “only my grade” hides them', async () => {
+test('student catalog: pick “7th grade” → books for that grade first, older ones marked; “only my grade” hides them; nothing is remembered', async () => {
   const { createEdition, addCopies } = await import('../../src/services/catalog.js');
   db.prepare(`INSERT INTO settings (key, value) VALUES ('public_catalog_enabled', 'true') ON CONFLICT(key) DO UPDATE SET value = excluded.value`).run();
   for (const [t, a] of [['Aardvark Adult Saga', '18+'], ['Badger Teen Tale', '12+'], ['Cougar Kids Story', '8+']] as const) {
@@ -122,9 +122,10 @@ test('student catalog: pick “7th grade” → books for that grade first, olde
   await p.getByLabel('Only show books for my grade').check();
   await p.getByRole('heading', { name: 'Aardvark Adult Saga' }).waitFor({ state: 'detached' });
   assert.deepEqual(await order(), ['Badger Teen Tale', 'Cougar Kids Story']);
-  // Remembered on this device.
+  // Not remembered: computers are shared, so reloading (or the next student) starts fresh.
   await p.reload();
-  assert.equal(await p.getByLabel('My grade', { exact: true }).inputValue(), '7');
-  assert.equal(await p.getByLabel('Only show books for my grade').isChecked(), true);
+  assert.equal(await p.getByLabel('My grade', { exact: true }).inputValue(), '');
+  assert.equal(await p.getByLabel('Only show books for my grade').isChecked(), false);
+  assert.deepEqual(await p.evaluate(() => [localStorage.getItem('asl-my-grade'), localStorage.getItem('asl-only-my-grade')]), [null, null], 'nothing saved on the computer');
   await p.close();
 });

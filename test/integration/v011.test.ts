@@ -169,6 +169,7 @@ test('student accounts: username + password sign-in (password printed on the car
   assert.equal(ok.status, 200);
   const cookie = ok.headers.get('set-cookie')!.split(';')[0];
   assert.ok(cookie.startsWith('asl_student='));
+  assert.ok(!/Max-Age/i.test(ok.headers.get('set-cookie')!), 'shared computers: the student sign-in ends when the browser closes');
   const st = async (method: string, url: string, body?: unknown) => {
     const r = await fetch(base + url, { method, headers: { ...H, Cookie: cookie }, body: body ? JSON.stringify(body) : undefined });
     return { status: r.status, body: await r.json() };

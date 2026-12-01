@@ -197,6 +197,11 @@ In the student catalog, a signed-in student's grade comes from their account; an
 (remembered on that device). Books rated for that grade (grade + 5: a 7th grader sees books rated up to 12+) come
 first, and books rated older are marked “16+ · for older readers” and listed after them. **Only show books for my
 grade** hides the older-rated ones. Books without an age rating always show. The staff catalog is never filtered.
+Computers are shared, so the grade choice is **not remembered**: reloading the page, signing out, or 15 minutes
+without use starts fresh for the next student.
+
+**Shared computers and sign-in:** a student's sign-in ends when the browser closes, and after **15 minutes with nobody
+using the page** (the page says so). The next student never sees the previous student's books or holds.
 
 ## Students signing in
 Students scan the QR code (Connect a phone, or the printed **QR poster**), tap **I'm a student**, then **Student sign-in**,

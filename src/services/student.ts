@@ -15,6 +15,8 @@ import { today } from '../lib/dates.js';
  * staff approval and never with the student's name.
  */
 export const STUDENT_SESSION_HOURS = 8;
+/** Shared computers: signed out after this long without activity. */
+export const STUDENT_IDLE_MINUTES = 15;
 const MAX_FAILS = 5, LOCK_MINUTES = 15;
 const sha = (t: string) => crypto.createHash('sha256').update(t).digest('hex');
 
@@ -82,10 +84,17 @@ export function studentFromGoogleEmail(db: DB, email: string, ip: string | null)
   return createStudentSession(db, b.id, 'google', ip);
 }
 
-export function studentFromToken(db: DB, token: string | undefined): { id: number; first_name: string; grade: string | null } | null {
+export function studentFromToken(db: DB, token: string | undefined, now = new Date()): { id: number; first_name: string; grade: string | null } | null {
   if (!token || !portalOn(db)) return null;
-  return (db.prepare(`SELECT b.id, b.first_name, b.grade FROM student_sessions s JOIN borrowers b ON b.id = s.borrower_id
-      WHERE s.id = ? AND s.expires_at > ? AND b.status = 'active'`).get(sha(token), new Date().toISOString()) as any) ?? null;
+  const id = sha(token), at = now.toISOString();
+  const idleSince = new Date(now.getTime() - STUDENT_IDLE_MINUTES * 60_000).toISOString();
+  const s = db.prepare(`SELECT b.id, b.first_name, b.grade, coalesce(s.last_seen_at, s.created_at) seen FROM student_sessions s JOIN borrowers b ON b.id = s.borrower_id
+      WHERE s.id = ? AND s.expires_at > ? AND b.status = 'active'`).get(id, at) as any;
+  if (!s) return null;
+  // Left alone for 15 minutes (e.g. walked away from a shared Chromebook): signed out.
+  if (s.seen < idleSince) { db.prepare('DELETE FROM student_sessions WHERE id = ?').run(id); return null; }
+  db.prepare('UPDATE student_sessions SET last_seen_at = ? WHERE id = ?').run(at, id);
+  return { id: s.id, first_name: s.first_name, grade: s.grade };
 }
 export function studentLogout(db: DB, token: string) { db.prepare('DELETE FROM student_sessions WHERE id = ?').run(sha(token)); }
 

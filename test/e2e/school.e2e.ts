@@ -272,3 +272,26 @@ test('checkout: a 7th grader and an 18+ book → “Are you sure?”; cancel kee
   await page.getByText(`Checked out ${code}: Grown-Up Thriller`).waitFor();
   assert.equal((db.prepare(`SELECT COUNT(*) n FROM loans l JOIN copies c ON c.id = l.copy_id WHERE c.copy_code = ? AND l.borrower_id = ?`).get(code, zoe.id) as any).n, 1);
 });
+
+test('shared Chromebook: a student left signed in is signed out after 15 minutes without use; the next student starts fresh', async () => {
+  const ivy = kid('Ivy', '8');
+  db.prepare(`UPDATE borrowers SET portal_code_hash = ?, student_username = 'ivy.tester' WHERE id = ?`).run(hashPortalCode('WXYZ-2345'), ivy.id);
+  const ctx = await browser.newContext();
+  const s = await ctx.newPage();
+  await s.clock.install();
+  await s.goto(`${base}/catalog`);
+  await s.getByRole('button', { name: 'Student sign-in' }).click();
+  await s.getByLabel('Username').fill('ivy.tester');
+  await s.getByLabel('Password').fill('WXYZ-2345');
+  await s.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await s.getByText('Hi, Ivy!').waitFor();
+  await s.getByText('8th grade').waitFor();
+  // The student walks away.
+  await s.clock.fastForward('16:00');
+  await s.getByText('You were signed out because nobody used this computer for 15 minutes.').waitFor();
+  await s.getByRole('button', { name: 'Student sign-in' }).waitFor();
+  assert.equal(await s.getByLabel('My grade', { exact: true }).inputValue(), '', 'the grade choice is cleared too');
+  const cookies = await ctx.cookies();
+  assert.ok(!cookies.some(c => c.name === 'asl_student' && c.value), 'no student sign-in left on the computer');
+  await ctx.close();
+});
