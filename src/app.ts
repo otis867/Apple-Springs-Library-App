@@ -42,14 +42,14 @@ import { readIsbnFromImage, readCoverText } from './services/isbnOcr.js';
 import { searchBooksOnlineMulti, bookLanguage } from './services/lookup.js';
 import * as messaging from './services/messaging.js';
 import * as flags from './services/flags.js';
-import { deletePlan, deleteBook } from './services/deleteBook.js';
+import { deletePlan, deleteBook, eraseAllPreview, eraseAllBooks, setErasePassword, checkErasePassword } from './services/deleteBook.js';
 import * as shelves from './services/shelves.js';
 import { shelfOf } from './services/shelves.js';
 const messagingStatus = messaging.messagingStatus;
 
 const COOKIE = 'asl_session';
 const PUBLIC_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
-export const APP_VERSION = '0.35.0';
+export const APP_VERSION = '0.35.1';
 
 declare global { namespace Express { interface Request { user?: auth.StaffUser; token?: string } } }
 
@@ -575,6 +575,14 @@ export function createApp(db: DB, opts: { clock?: () => Date; onRestart?: () => 
     audit(db, { staffId: req.user!.id, action: req.body?.archived ? 'edition.archived' : 'edition.unarchived', entityType: 'edition', entityId: id });
     return { ok: true };
   }));
+  // “Erase all books” (start the catalog over): its own password (set by an administrator, given to whoever may use it),
+  // the typed words, and a backup first. Anyone who can edit the catalog and knows the password can do it.
+  app.get('/api/catalog/erase-all', needs('catalog.edit', 'copies.manage'), wrap(() => eraseAllPreview(db)));
+  app.put('/api/catalog/erase-all/password', needs('settings.manage'), wrap(req => setErasePassword(db, req.user!.id, req.body?.password)));
+  app.post('/api/catalog/erase-all', rateLimit(10, 15 * 60_000), needs('catalog.edit', 'copies.manage'), wrap(req => eraseAllBooks(db, req.user!, req.body ?? {}, {
+    checkPassword: (pw) => checkErasePassword(db, pw),
+    backup: () => backup.createBackup(db, req.user!.id, 'manual'),
+  })));
   app.get('/api/editions/:id/delete-plan', needs('catalog.edit', 'copies.manage'), wrap(req => deletePlan(db, num(req.params.id))));
   app.post('/api/editions/:id/delete', needs('catalog.edit', 'copies.manage'), wrap(req => deleteBook(db, req.user!, num(req.params.id), req.body?.reason)));
   app.get('/api/editions/:id/merge-preview', needs('catalog.edit'), wrap(req => previewMerge(db, num(req.params.id), num(req.query.into, 'target edition'))));

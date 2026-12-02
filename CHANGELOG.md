@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.35.1 — Erase all books
+- **Erase all books** starts the catalog over (e.g. after testing): every book and copy is erased, including
+  checked-out copies and their holds; students, staff, shelves and settings stay. A verified **backup is made first**
+  (nothing is erased if the backup can't be checked) so it can be undone from Backups.
+- **It has its own erase password**, set by an administrator (Settings → Erase all books) and separate from everyone's
+  sign-in, so it can be given out. Anyone who can edit the catalog and knows it can erase — from Settings or the link
+  at the bottom of the Catalog — after typing **ERASE ALL BOOKS**. The password is stored scrambled and never shown.
+
 ## 0.35.0 — Full shelves and storage cabinets
 - **Mark a shelf full** (Shelves & locations → **Mark full** / **Not full any more**, or a checkbox in the shelf's
   settings), and **add storage cabinets** (a shelf with **This is a storage cabinet** ticked; genres optional).

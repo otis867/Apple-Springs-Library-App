@@ -5,12 +5,13 @@
  * and hidden everywhere. A book with a copy checked out can't be deleted until the copy is returned.
  */
 import fs from 'fs';
+import bcrypt from 'bcryptjs';
 import path from 'path';
 import type { DB } from '../db/database.js';
 import type { StaffUser } from './auth.js';
 import { audit } from './audit.js';
 import { COVER_DIR } from './lookup.js';
-import { conflict, notFound } from '../lib/errors.js';
+import { badRequest, conflict, notFound } from '../lib/errors.js';
 
 export type DeletePlan = { id: number; title: string; mode: 'delete' | 'blocked'; copies: number; checked_out: string[]; holds: number; checkouts: number };
 
@@ -92,4 +93,58 @@ export function eraseBooksRemovedEarlier(db: DB) {
     if (cover) fs.rmSync(path.join(COVER_DIR, path.basename(cover)), { force: true });
   }
   return ids.length;
+}
+
+// ------------------------------------------------------------------ erase password
+// “Erase all books” has its own password (not anyone's sign-in), set by an administrator and given to whoever may use
+// it. Stored scrambled (bcrypt), like sign-in passwords; never shown.
+const ERASE_KEY = 'erase_books_password_hash';
+export const erasePasswordSet = (db: DB) => !!(db.prepare('SELECT 1 FROM settings WHERE key = ?').get(ERASE_KEY));
+export function setErasePassword(db: DB, staffId: number, password: unknown) {
+  const pw = String(password ?? '');
+  if (pw.length < 6) throw badRequest('Use at least 6 characters for the erase password.');
+  db.prepare(`INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`).run(ERASE_KEY, bcrypt.hashSync(pw, 10));
+  audit(db, { staffId, action: 'catalog.erase_password_set', entityType: 'setting', entityId: 'erase_books_password' });
+  return { ok: true };
+}
+export function checkErasePassword(db: DB, password: unknown) {
+  const row = db.prepare('SELECT value FROM settings WHERE key = ?').get(ERASE_KEY) as { value: string } | undefined;
+  if (!row) throw badRequest('No erase password has been set yet.', 'An administrator sets it in Settings → Erase all books.');
+  if (!String(password ?? '') || !bcrypt.compareSync(String(password), row.value)) throw badRequest('That erase password is incorrect.');
+}
+
+/** What “Erase all books” would erase (shown before anything happens). */
+export function eraseAllPreview(db: DB) {
+  const n = (sql: string) => (db.prepare(sql).get() as any).n as number;
+  return {
+    password_set: erasePasswordSet(db),
+    books: n(`SELECT COUNT(*) n FROM editions WHERE erased = 0`),
+    copies: n(`SELECT COUNT(*) n FROM copies c JOIN editions e ON e.id = c.edition_id AND e.erased = 0 WHERE c.status <> 'withdrawn'`),
+    checked_out: n(`SELECT COUNT(*) n FROM copies c JOIN editions e ON e.id = c.edition_id AND e.erased = 0 WHERE c.status = 'checked_out'`),
+    holds: n(`SELECT COUNT(*) n FROM holds h JOIN editions e ON e.id = h.edition_id AND e.erased = 0 WHERE h.status IN ('waiting', 'ready')`),
+  };
+}
+
+export const ERASE_ALL_WORDS = 'ERASE ALL BOOKS';
+/**
+ * Start the catalog over (e.g. after trying the app out with test books): every book and copy is erased the same way as
+ * “Delete book”, including copies that are checked out and their holds. Students, staff, shelves and settings stay;
+ * fines and payments stay on students' balances (without the book's name). Needs the erase password and the words
+ * ERASE ALL BOOKS, and a verified backup is made first so a mistake can be undone (Backups → Restore).
+ */
+export async function eraseAllBooks(db: DB, actor: StaffUser, input: { password?: unknown; confirm?: unknown },
+  deps: { checkPassword: (password: unknown) => void; backup: () => Promise<{ id: number; verified: boolean }> }) {
+  if (String(input.confirm ?? '').trim().toUpperCase() !== ERASE_ALL_WORDS) throw badRequest(`Type ${ERASE_ALL_WORDS} to confirm.`);
+  deps.checkPassword(input.password);
+  const before = eraseAllPreview(db);
+  if (!before.books) return { erased: 0, copies: 0, backup_id: null };
+  const b = await deps.backup();
+  if (!b.verified) throw conflict('backup_failed', 'The backup made before erasing could not be checked, so nothing was erased.', 'Check the Backups page, then try again.');
+  const ids = (db.prepare(`SELECT id, cover_file FROM editions WHERE erased = 0`).all() as { id: number; cover_file: string | null }[]);
+  db.transaction(() => {
+    for (const e of ids) eraseBook(db, e.id);
+    audit(db, { staffId: actor.id, action: 'catalog.erased_all', entityType: 'edition', details: { books: before.books, copies: before.copies, backup_id: b.id } });
+  }).immediate();
+  for (const e of ids) if (e.cover_file) fs.rmSync(path.join(COVER_DIR, path.basename(e.cover_file)), { force: true });
+  return { erased: before.books, copies: before.copies, backup_id: b.id };
 }

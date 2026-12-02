@@ -11,7 +11,8 @@ export function getSetting(db: DB, key: string, fallback = ''): string {
   return r ? r.value : fallback;
 }
 export function getAllSettings(db: DB): Record<string, string> {
-  const rows = db.prepare('SELECT key, value FROM settings').all() as { key: string; value: string }[];
+  // Scrambled passwords (keys ending in _hash, e.g. the erase-all-books password) are never sent to a screen.
+  const rows = db.prepare(`SELECT key, value FROM settings WHERE key NOT LIKE '%\\_hash' ESCAPE '\\'`).all() as { key: string; value: string }[];
   return Object.fromEntries(rows.map(r => [r.key, r.value]));
 }
 export function feePerDayCents(db: DB): number {

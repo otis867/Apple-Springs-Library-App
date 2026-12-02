@@ -130,3 +130,17 @@ See BACKUP_AND_RECOVERY.md → *Moving to a new computer*.
 Unzip the new version next to the old one and double-click its **Start Library**. It notices the older version running,
 stops it, saves an encrypted backup (kind *pre_upgrade* on the Backups page), applies any changes and opens the library.
 Your data in `~/AppleSpringsLibrary` is kept.
+
+
+## Erase all books (start the catalog over)
+After trying the app out with test books, the catalog can be cleared. **Erase all books has its own password**, separate
+from everyone's sign-in, so you can give it to whoever should be allowed to do it.
+
+- **Set it (administrators):** Settings → **Erase all books** → **Erase password** → type it twice → **Set erase
+  password**. Change it the same way any time. Until it's set, nobody can erase.
+- **Use it:** anyone who can edit the catalog — from **Catalog** (link at the bottom: *Erase all books…*) or Settings —
+  clicks **Erase all books…**, types **ERASE ALL BOOKS** and the **erase password**, then **Erase all books**.
+
+Every book and copy is erased (like “Delete book”), including copies that are checked out and their holds. Students,
+staff accounts, shelves and settings stay; fines and payments stay on students' balances. **A backup is made first** —
+to undo, open **Backups** and restore the newest backup.

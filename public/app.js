@@ -133,7 +133,7 @@ const routes = [
   [/^#\/catalog(\?.*)?$/, catalogView], [/^#\/comics$/, () => catalogView('?comics=1')], [/^#\/copies$/, copiesView], [/^#\/copy\/([A-Za-z0-9]+)$/, copyView],
   [/^#\/series\/(\d+)$/, seriesView], [/^#\/inventory$/, inventoryListView], [/^#\/inventory\/(\d+)$/, inventoryView],
   [/^#\/reports$/, reportsView], [/^#\/reports\/(\w+)(\?.*)?$/, reportView], [/^#\/reminders$/, remindersView], [/^#\/finance$/, approvalsView],
-  [/^#\/import$/, importView], [/^#\/admin$/, adminView], [/^#\/accounts$/, accountsView], [/^#\/backups$/, backupsView], [/^#\/connect$/, () => connectView('phone')], [/^#\/chromebooks$/, () => connectView('chromebook')], [/^#\/sync$/, syncView],
+  [/^#\/import$/, importView], [/^#\/admin$/, adminView], [/^#\/erase-books$/, () => page('Erase all books', eraseAllBox())], [/^#\/accounts$/, accountsView], [/^#\/backups$/, backupsView], [/^#\/connect$/, () => connectView('phone')], [/^#\/chromebooks$/, () => connectView('chromebook')], [/^#\/sync$/, syncView],
   [/^#\/audit$/, auditView], [/^#\/year-end$/, yearEndView], [/^#\/charts$/, chartsView], [/^#\/reviews(\?.*)?$/, reviewsView], [/^#\/flags(\?.*)?$/, flagsView], [/^#\/shelves$/, shelvesView], [/^#\/status$/, statusView],
 ];
 let navigated = false;
@@ -753,7 +753,8 @@ async function catalogView(qs = '') {
       pager(r.page, r.total, r.page_size, (p) => { params.set('page', p); run(); }));
   }
   loadSaved(); run();
-  return page(comics ? 'Comics collection' : 'Catalog', comics ? h('p', {}, 'Comic books and graphic novels. Every issue and duplicate has its own copy ID. Use ', link('#/inventory', 'Inventory'), ' with “Comics only” to count this collection.') : null, form, results);
+  return page(comics ? 'Comics collection' : 'Catalog', comics ? h('p', {}, 'Comic books and graphic novels. Every issue and duplicate has its own copy ID. Use ', link('#/inventory', 'Inventory'), ' with “Comics only” to count this collection.') : null, form, results,
+    !comics && can('catalog.edit') && can('copies.manage') ? h('p', { class: 'small muted noprint', style: 'margin-top:24px' }, 'Starting over after testing? ', link('#/erase-books', 'Erase all books…')) : null);
 }
 
 /** A scanned/typed value that is an ISBN barcode (978/979…), or a store barcode (UPC/EAN) some paperbacks have instead. */
@@ -2171,6 +2172,58 @@ async function importView() {
     field('File', file), h('button', { class: 'primary', onclick: preview }, 'Preview import')), out);
 }
 
+// Start the catalog over (e.g. after trying the app with test books): its own erase password (set by an administrator
+// and given to whoever may use it) + the typed words; a backup is made first.
+function eraseAllBox() {
+  const out = h('div'), pwBox = h('div');
+  // Administrators set or change the erase password here.
+  const drawPw = async () => {
+    if (!can('settings.manage')) return;
+    const p = await get('/api/catalog/erase-all').catch(() => null);
+    const pw = input('erase_pw', '', { type: 'password', autocomplete: 'new-password', minlength: 6 }), again = input('erase_pw2', '', { type: 'password', autocomplete: 'new-password' });
+    const msg = h('div');
+    clear(pwBox).append(h('div', { class: 'card' }, h('h3', { style: 'margin-top:0' }, 'Erase password'),
+      h('p', { class: 'small' }, p?.password_set ? '✓ An erase password is set. Give it only to people who may erase all books. Change it any time.'
+        : 'No erase password yet — nobody can erase all books until you set one. It’s separate from everyone’s sign-in password, so you can give it out.'),
+      h('div', { class: 'row', style: 'align-items:flex-end' }, field(p?.password_set ? 'New erase password' : 'Erase password', pw, 'at least 6 characters'), field('Type it again', again),
+        h('button', { type: 'button', class: 'primary', onclick: async () => {
+          clear(msg);
+          if (pw.value !== again.value) return msg.append(alertBox('warn', 'The two passwords don’t match.'));
+          try { await put('/api/catalog/erase-all/password', { password: pw.value }); drawPw(); }
+          catch (x) { msg.append(errorBox(x)); }
+        } }, p?.password_set ? 'Change erase password' : 'Set erase password')), msg));
+  };
+  drawPw();
+  const box = h('div', { class: 'card danger-zone' },
+    h('h2', { style: 'margin-top:0' }, 'Erase all books'),
+    h('p', {}, 'Start the catalog over — for example after trying the app out with test books. ',
+      h('strong', {}, 'Every book and copy is erased'), ' (as with “Delete book”), including copies that are checked out and their holds. ',
+      'Students, staff accounts, shelves and settings stay. Fines and payments stay on students’ balances.'),
+    h('p', {}, 'It needs the ', h('strong', {}, 'erase password'), ' (an administrator sets it). A backup is made first, so a mistake can be undone (Backups → Restore).'),
+    h('button', { class: 'danger', onclick: async () => {
+      clear(out);
+      let p;
+      try { p = await get('/api/catalog/erase-all'); } catch (x) { out.append(errorBox(x)); return; }
+      if (!p.password_set) { out.append(alertBox('warn', 'No erase password has been set yet.', can('settings.manage') ? 'Set one above first.' : 'Ask an administrator to set one in Settings → Erase all books.')); return; }
+      if (!p.books) { out.append(alertBox('info', 'There are no books to erase.')); return; }
+      const d = await dialog('Erase all books?', h('div', {},
+        alertBox('warn', `This erases ${p.books} book${p.books === 1 ? '' : 's'} and ${p.copies} cop${p.copies === 1 ? 'y' : 'ies'}.`,
+          [p.checked_out ? `${p.checked_out} ${p.checked_out === 1 ? 'is' : 'are'} checked out right now and will be erased too. ` : '',
+           p.holds ? `${p.holds} hold${p.holds === 1 ? '' : 's'} will be cancelled. ` : '', 'Students, staff, shelves and settings stay.'].join('')),
+        field('Type ERASE ALL BOOKS', input('confirm', '', { required: true, autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false' })),
+        field('Erase password', input('password', '', { type: 'password', required: true, autocomplete: 'off' }), 'not your sign-in password')),
+        { submit: 'Erase all books', danger: true });
+      if (!d) return;
+      try {
+        const r = await post('/api/catalog/erase-all', d);
+        out.append(alertBox('ok', `Erased ${r.erased} book${r.erased === 1 ? '' : 's'} (${r.copies} cop${r.copies === 1 ? 'y' : 'ies'}).`,
+          'A backup was made first: to undo, open Backups → Restore the newest backup.'));
+        meta = await get('/api/meta');
+      } catch (x) { out.append(errorBox(x)); }
+    } }, 'Erase all books…'), out);
+  return h('div', {}, pwBox, box);
+}
+
 // ------------------------------------------------------------------ administration
 async function adminView() {
   const s = await get('/api/settings');
@@ -2215,7 +2268,8 @@ async function adminView() {
   const tabs = [['General & policies', h('div', { class: 'card' }, settingsForm)], ['Borrowing rules (students and staff)', h('div', { class: 'card' }, cats, h('button', { onclick: () => editCat() }, 'Add category'))],
     ['School calendar', h('div', { class: 'card' }, calBox)], ['Genres & formats', h('div', { class: 'card' }, vocab)],
     ['Messaging', h('div', { class: 'card' }, await messagingBox(s))],
-    ...(can('retention.manage') ? [['Retention', h('div', { class: 'card' }, await retentionBox())]] : [])];
+    ...(can('retention.manage') ? [['Retention', h('div', { class: 'card' }, await retentionBox())]] : []),
+    ...(can('catalog.edit') && can('copies.manage') ? [['Erase all books', eraseAllBox()]] : [])];
   const bar = h('div', { class: 'tabs', role: 'tablist' });
   const show = (i) => { bar.querySelectorAll('a').forEach((a, j) => a.setAttribute('aria-selected', i === j)); clear(tab).append(tabs[i][1]); };
   tabs.forEach(([t], i) => bar.append(h('a', { href: '#/admin', role: 'tab', onclick: (e) => { e.preventDefault(); show(i); } }, t)));
