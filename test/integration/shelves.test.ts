@@ -214,7 +214,51 @@ test('sorting a donation: Quick add tells each book’s genre and the shelves se
   assert.deepEqual(r.placement.shelves.map((s: any) => s.name).sort(), ['Shelf A', 'Shelf B']);
   assert.ok([mixed, fantasy].includes(r.placement.shelves[0].id));
   const none: any = await quickAdd(db, admin, { isbn: '9780440414803' });
-  assert.deepEqual(none.placement, { genre: null, genres: [], shelves: [] }, 'no genre: no recommendation');
+  assert.deepEqual(none.placement, { genre: null, genres: [], shelves: [], goes: null }, 'no genre: no recommendation');
   const again: any = await quickAdd(db, admin, { isbn: '9780545349239' });
   assert.equal(again.status, 'already_have'); assert.equal(again.placement.genre, 'Fantasy', 'also for a book already in the library');
+});
+
+test('full shelves and storage cabinets: a book whose shelf is full goes to a cabinet (its genre’s first, then any)', async () => {
+  process.env.OPENLIBRARY_BASE = 'http://127.0.0.1:9'; process.env.GOOGLE_BOOKS_BASE = 'http://127.0.0.1:9'; process.env.APPLE_BOOKS_BASE = 'http://127.0.0.1:9';
+  const { db, admin } = setup();
+  const g = (name: string) => (db.prepare('SELECT id FROM genres WHERE name = ?').get(name) as any).id;
+  const s3 = shelves.createShelf(db, admin.id, { name: 'Shelf 3', genre_ids: [g('Fantasy')] }).id;
+  const cabA = shelves.createShelf(db, admin.id, { name: 'Cabinet A', genre_ids: [g('Mystery')], is_storage: 'on' }).id;
+  const cabB = shelves.createShelf(db, admin.id, { name: 'Cabinet B', is_storage: '1' }).id;
+  const dragon = book(db, 'Dragon', 0, { primary_genre_id: g('Fantasy') });
+  const sleuth = book(db, 'Sleuth', 0, { primary_genre_id: g('Mystery') });
+  const plain = book(db, 'Plain', 0);
+  // Room on Shelf 3: goes there.
+  assert.deepEqual(shelves.bookPlacement(db, dragon.id).goes, { id: s3, name: 'Shelf 3', storage: false, why: null });
+  // Shelf 3 marked full: the any-genre cabinet (Cabinet A is for Mystery).
+  shelves.updateShelf(db, admin.id, s3, { is_full: '1' });
+  assert.deepEqual(shelves.bookPlacement(db, dragon.id).goes, { id: cabB, name: 'Cabinet B', storage: true, why: 'Shelf 3 is full' });
+  assert.deepEqual(shelves.bookPlacement(db, dragon.id).shelves, [{ id: s3, name: 'Shelf 3', copies: 0, full: true }]);
+  // A Mystery book with no Mystery shelf: its own cabinet.
+  assert.deepEqual(shelves.bookPlacement(db, sleuth.id).goes, { id: cabA, name: 'Cabinet A', storage: true, why: 'No shelf is set up for Mystery' });
+  // A full cabinet is skipped; with nothing left, no recommendation.
+  shelves.updateShelf(db, admin.id, cabB, { is_full: true });
+  assert.equal(shelves.bookPlacement(db, dragon.id).goes, null);
+  // Not full any more: back to the shelf. Unticking is saved; leaving it out changes nothing.
+  shelves.updateShelf(db, admin.id, s3, { is_full: '0' });
+  shelves.updateShelf(db, admin.id, s3, { name: 'Shelf 3' });
+  assert.equal(shelves.listShelves(db).find(s => s.id === s3)!.is_full, 0);
+  assert.equal(shelves.bookPlacement(db, dragon.id).goes!.name, 'Shelf 3');
+  assert.equal(shelves.bookPlacement(db, plain.id).goes, null, 'no genre: no guess');
+});
+
+test('students see a stored book as “In storage — ask the librarian”', async () => {
+  const { db, admin } = setup();
+  const { createApp } = await import('../../src/app.js');
+  db.prepare(`INSERT INTO settings (key, value) VALUES ('public_catalog_enabled', 'true') ON CONFLICT(key) DO UPDATE SET value = excluded.value`).run();
+  const cab = shelves.createShelf(db, admin.id, { name: 'Cabinet B', is_storage: '1' }).id;
+  const b = book(db, 'Stored Story', 1);
+  db.prepare('UPDATE editions SET is_public = 1').run();
+  shelves.shelveCopy(db, admin.id, b.codes[0], cab);
+  const server = createApp(db).listen(0, '127.0.0.1'); await new Promise(r => server.once('listening', r));
+  try {
+    const r = await (await fetch(`http://127.0.0.1:${(server.address() as any).port}/api/public/search?q=Stored`)).json();
+    assert.equal(r.rows[0].shelf, 'In storage — ask the librarian');
+  } finally { server.close(); }
 });

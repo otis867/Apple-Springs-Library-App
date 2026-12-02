@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.35.0 — Full shelves and storage cabinets
+- **Mark a shelf full** (Shelves & locations → **Mark full** / **Not full any more**, or a checkbox in the shelf's
+  settings), and **add storage cabinets** (a shelf with **This is a storage cabinet** ticked; genres optional).
+- **Sort a donation:** a book whose shelf is full says “Shelf 3 is full — put it in Cabinet B”, with **Put it in
+  Cabinet B** (or automatically). A cabinet for the book's genre is chosen first, then one for any genre; full ones are
+  skipped. A book whose genre has no shelf at all also goes to a cabinet. If no cabinet has room, it says so.
+- Fill a shelf warns when the shelf you're filling is marked full; shelf pickers show “(full)” and “(storage)”.
+- **Students** see a stored book as “In storage — ask the librarian” instead of a cabinet name.
+
 ## 0.34.4 — Quick add on phones; Android camera focus
 - **Fixed: one book could be added 3 times in Quick add.** The camera (“keeps scanning”) re-read a barcode every few
   seconds while it stayed in view, and each repeat asked “Already in the library?” with only add/move buttons. Now a

@@ -188,6 +188,15 @@ genres below), with a **Put it on …** button. Tick **Put each book on its shel
 A running count shows how many books of each genre you've sorted and where they went. A book with no genre, or a
 genre no shelf is set up for, says so — it's still added, just not on a shelf.
 
+## Full shelves and storage cabinets
+When a shelf has no more room, open *Shelves & locations*, open the shelf and click **Mark full** (or tick **This shelf
+is full** in **Edit name, notes and genres**). Storage cabinets (for example in the back room) are added like shelves —
+**Add a shelf**, then tick **This is a storage cabinet**. Tick genres to keep a cabinet for certain genres, or none for
+anything. In Quick add → **Sort a donation**, a book whose shelf is full says “Shelf 3 is full — put it in Cabinet B”
+with a **Put it in Cabinet B** button (or it goes there automatically if that box is ticked): a cabinet for its genre
+first, otherwise one for any genre, never a full one. Students looking a stored book up see “In storage — ask the
+librarian”. When there's room again, click **Not full any more**.
+
 ## Shelf genres (“wrong shelf?”)
 When you add or edit a shelf (*Shelves & locations* → **Add a shelf** or **Edit name, notes and genres**, or **New
 shelf…** in Quick add) you can tick the **genres that go on it** — for example Shelf 1: Fantasy and Science fiction.

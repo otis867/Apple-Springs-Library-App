@@ -49,7 +49,7 @@ const messagingStatus = messaging.messagingStatus;
 
 const COOKIE = 'asl_session';
 const PUBLIC_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
-export const APP_VERSION = '0.34.4';
+export const APP_VERSION = '0.35.0';
 
 declare global { namespace Express { interface Request { user?: auth.StaffUser; token?: string } } }
 
@@ -122,7 +122,9 @@ export function createApp(db: DB, opts: { clock?: () => Date; onRestart?: () => 
     if (showLevel) { out.reading_level = x.reading_level || 'Not specified'; out.age_range = x.age_range || 'Not specified'; }
     out.age_rating = ageOf(x.age_range) != null ? `${ageOf(x.age_range)}+` : null;     // shown to students (“12+”, “16+”)
     if (student.reviewsOn(db)) Object.assign(out, db.prepare(`SELECT ROUND(AVG(rating), 1) review_avg, COUNT(*) review_count FROM reviews WHERE edition_id = ? AND status = 'approved'`).get(x.id));
-    if (showShelf) out.shelf = (db.prepare(`SELECT group_concat(DISTINCT ${shelfOf('c')}) s FROM copies c WHERE c.edition_id = ? AND c.status <> 'withdrawn'`).get(x.id) as any).s;
+    // Students see the shelf; a copy in a storage cabinet shows as “In storage — ask the librarian”.
+    if (showShelf) out.shelf = (db.prepare(`SELECT group_concat(DISTINCT CASE WHEN EXISTS (SELECT 1 FROM shelves st WHERE st.id = c.shelf_id AND st.is_storage = 1)
+        THEN 'In storage — ask the librarian' ELSE ${shelfOf('c')} END) s FROM copies c WHERE c.edition_id = ? AND c.status <> 'withdrawn'`).get(x.id) as any).s;
     return out;
   };
   // Student catalog home: staff-featured books and new arrivals (allow-listed fields only).
@@ -497,7 +499,7 @@ export function createApp(db: DB, opts: { clock?: () => Date; onRestart?: () => 
     genres: db.prepare('SELECT * FROM genres ORDER BY is_active DESC, name').all(),
     formats: db.prepare('SELECT * FROM formats ORDER BY is_active DESC, name').all(),
     series: db.prepare('SELECT id, name FROM series ORDER BY name').all(),
-    shelves: shelves.listShelves(db).map(s => ({ id: s.id, name: s.name, genres: (s.genres ?? []).map(g => g.name) })),
+    shelves: shelves.listShelves(db).map(s => ({ id: s.id, name: s.name, genres: (s.genres ?? []).map(g => g.name), full: !!s.is_full, storage: !!s.is_storage })),
     tags: db.prepare('SELECT name FROM tags ORDER BY name').pluck().all(),
     categories: db.prepare('SELECT * FROM borrower_categories ORDER BY id').all(),
     messaging_enabled: messaging.enabledChannels(db),

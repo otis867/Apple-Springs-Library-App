@@ -27,10 +27,10 @@ const natural = (a: { name: string }, b: { name: string }) => a.name.localeCompa
 
 /** Shelves in a natural order ("Shelf 2" before "Shelf 10"), with their genres and how many books may be misplaced. */
 export function listShelves(db: DB) {
-  const rows = db.prepare(`SELECT s.id, s.name, s.notes,
+  const rows = db.prepare(`SELECT s.id, s.name, s.notes, s.is_full, s.is_storage,
       (SELECT COUNT(*) FROM copies c WHERE c.shelf_id = s.id AND c.status <> 'withdrawn') copies,
       (SELECT COUNT(*) FROM copies c JOIN editions e ON e.id = c.edition_id AND e.erased = 0 WHERE c.shelf_id = s.id AND ${MISPLACED('c', 'e')}) misplaced
-      FROM shelves s`).all() as { id: number; name: string; notes: string | null; copies: number; misplaced: number; genres?: { id: number; name: string }[] }[];
+      FROM shelves s`).all() as { id: number; name: string; notes: string | null; is_full: number; is_storage: number; copies: number; misplaced: number; genres?: { id: number; name: string }[] }[];
   const genres = db.prepare(`SELECT sg.shelf_id, g.id, g.name FROM shelf_genres sg JOIN genres g ON g.id = sg.genre_id ORDER BY g.name`).all() as any[];
   for (const r of rows) r.genres = genres.filter(g => g.shelf_id === r.id).map(g => ({ id: g.id, name: g.name }));
   return rows.sort(natural);
@@ -111,7 +111,9 @@ const taken = (db: DB, name: string, except = -1) => {
   if (db.prepare('SELECT 1 FROM shelves WHERE name = ? AND id <> ?').get(name, except)) throw conflict('duplicate', `There is already a shelf called “${name}”.`);
 };
 
-type ShelfInput = { name?: string; notes?: string; genre_ids?: unknown };
+type ShelfInput = { name?: string; notes?: string; genre_ids?: unknown; is_full?: unknown; is_storage?: unknown };
+/** Checkbox values from forms ('on', 'true', '1', true) → 1/0; undefined stays undefined (not changed). */
+const flag = (v: unknown) => v === undefined ? undefined : (v === true || v === 1 || ['on', 'true', '1', 'yes'].includes(String(v).toLowerCase()) ? 1 : 0);
 /** The shelf's genres from a list of genre IDs (or a single ID / comma list from a form). Unknown IDs are refused. */
 function genreIds(db: DB, v: unknown): number[] | undefined {
   if (v === undefined) return undefined;
@@ -131,7 +133,8 @@ export function createShelf(db: DB, staffId: number, input: ShelfInput) {
   const ids = genreIds(db, input.genre_ids);
   let id = 0;
   db.transaction(() => {
-    id = Number(db.prepare('INSERT INTO shelves (name, notes) VALUES (?, ?)').run(name, String(input.notes ?? '').trim() || null).lastInsertRowid);
+    id = Number(db.prepare('INSERT INTO shelves (name, notes, is_full, is_storage) VALUES (?, ?, ?, ?)')
+      .run(name, String(input.notes ?? '').trim() || null, flag(input.is_full) ?? 0, flag(input.is_storage) ?? 0).lastInsertRowid);
     setGenres(db, id, ids);
     audit(db, { staffId, action: 'shelf.created', entityType: 'shelf', entityId: id, details: { name, genre_ids: ids ?? [] } });
   }).immediate();
@@ -146,9 +149,11 @@ export function updateShelf(db: DB, staffId: number, id: number, input: ShelfInp
   const notes = input.notes === undefined ? cur.notes : String(input.notes ?? '').trim() || null;
   const ids = genreIds(db, input.genre_ids);
   db.transaction(() => {
-    db.prepare('UPDATE shelves SET name = ?, notes = ? WHERE id = ?').run(name, notes, id);
+    db.prepare('UPDATE shelves SET name = ?, notes = ?, is_full = ?, is_storage = ? WHERE id = ?')
+      .run(name, notes, flag(input.is_full) ?? cur.is_full, flag(input.is_storage) ?? cur.is_storage, id);
     setGenres(db, id, ids);
-    audit(db, { staffId, action: 'shelf.updated', entityType: 'shelf', entityId: id, details: { from: cur.name, to: name, ...(ids ? { genre_ids: ids } : {}) } });
+    audit(db, { staffId, action: 'shelf.updated', entityType: 'shelf', entityId: id, details: { from: cur.name, to: name, ...(ids ? { genre_ids: ids } : {}),
+      ...(input.is_full !== undefined ? { full: !!flag(input.is_full) } : {}), ...(input.is_storage !== undefined ? { storage: !!flag(input.is_storage) } : {}) } });
   }).immediate();
   return { ok: true };
 }
@@ -212,9 +217,27 @@ export function shelveBook(db: DB, staffId: number, editionId: number, shelfId: 
 export function bookPlacement(db: DB, editionId: number) {
   const genres = bookGenres(db, editionId);
   const main = (db.prepare('SELECT primary_genre_id FROM editions WHERE id = ?').get(editionId) as any)?.primary_genre_id ?? null;
-  const fits = shelvesForBook(db, editionId).map(s => ({ ...s,
+  const info = (id: number) => db.prepare('SELECT is_full, is_storage FROM shelves WHERE id = ?').get(id) as { is_full: number; is_storage: number };
+  const fits = shelvesForBook(db, editionId).map(s => ({ ...s, ...info(s.id),
     main: main != null && !!db.prepare('SELECT 1 FROM shelf_genres WHERE shelf_id = ? AND genre_id = ?').get(s.id, main),
     copies: (db.prepare(`SELECT COUNT(*) n FROM copies WHERE shelf_id = ? AND status <> 'withdrawn'`).get(s.id) as any).n as number }));
   fits.sort((a, b) => Number(b.main) - Number(a.main));
-  return { genre: genres[0] ?? null, genres, shelves: fits.map(({ id, name, copies }) => ({ id, name, copies })) };
+  // Shelves for the book (not storage), with room first; then where it goes: a shelf with room, else a storage cabinet.
+  const shelves = fits.filter(s => !s.is_storage).sort((a, b) => a.is_full - b.is_full)
+    .map(({ id, name, copies, is_full }) => ({ id, name, copies, full: !!is_full }));
+  const open = shelves.find(s => !s.full);
+  let storage: { id: number; name: string } | null = null, why: string | null = null;
+  if (!open) {
+    // A cabinet set up for the book's genre, else one for any genre (no genres ticked); never a full one.
+    const forGenre = fits.find(s => s.is_storage && !s.is_full);
+    const anyGenre = (db.prepare(`SELECT s.id, s.name FROM shelves s WHERE s.is_storage = 1 AND s.is_full = 0
+        AND NOT EXISTS (SELECT 1 FROM shelf_genres sg WHERE sg.shelf_id = s.id)`).all() as { id: number; name: string }[]).sort(natural)[0];
+    const c = forGenre ?? (genres.length || shelves.length ? anyGenre : null);
+    if (c) {
+      storage = { id: c.id, name: c.name };
+      why = shelves.length ? `${shelves.map(s => s.name).join(' and ')} ${shelves.length === 1 ? 'is' : 'are'} full` : `No shelf is set up for ${genres[0] ?? 'this book'}`;
+    }
+  }
+  const goes = open ? { id: open.id, name: open.name, storage: false, why: null } : storage ? { ...storage, storage: true, why } : null;
+  return { genre: genres[0] ?? null, genres, shelves, goes };
 }

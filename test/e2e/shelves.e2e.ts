@@ -203,3 +203,39 @@ test('Quick add → Sort a donation: each book shows its genre and its shelf; on
   await page.getByText('3 books sorted so far.').waitFor();
   assert.match(await page.locator('.donation-card').innerText(), /Fantasy 1[\s\S]*Put on: .*Fantasy shelf 1/);
 });
+
+test('a full shelf sends donated books to a storage cabinet', async () => {
+  const g = (name: string) => (db.prepare('SELECT id FROM genres WHERE name = ?').get(name) as any).id;
+  createEdition(db, 1, { title: 'Overflow Dragons', authors: 'Kind Donor', isbn: '9780439064873', primary_genre_id: g('Fantasy'), confirm_distinct_reason: 'test' });
+  await page.goto(`${base}/#/shelves`);
+  // A storage cabinet for anything.
+  await page.getByRole('button', { name: 'Add a shelf' }).click();
+  await dlg().getByLabel('Shelf name').fill('Back cabinet');
+  await dlg().getByText('This is a storage cabinet').click();
+  await dlg().getByRole('button', { name: 'Add shelf' }).click();
+  await page.locator('summary', { hasText: 'Back cabinet' }).getByText('Storage cabinet').waitFor();
+  // The Fantasy shelf is full.
+  const fantasy = page.locator('details.shelf-row', { has: page.locator('summary', { hasText: 'Fantasy shelf' }) });
+  await fantasy.locator('summary').click();
+  await fantasy.getByRole('button', { name: 'Mark full' }).click();
+  await page.locator('summary', { hasText: 'Fantasy shelf' }).getByText('Full', { exact: true }).waitFor();
+  // Sorting a donation: the Fantasy book is sent to the cabinet.
+  await page.goto(`${base}/#/catalog/quick`);
+  await page.getByRole('tab', { name: 'Sort a donation' }).click();
+  await scan('9780439064873');
+  const box = page.locator('.placement').first();
+  await box.getByText('Fantasy shelf is full —').waitFor();
+  assert.match(await box.innerText(), /Put it in Back cabinet \(storage\)/);
+  await box.getByRole('button', { name: 'Put it in Back cabinet' }).click();
+  await box.getByText('✓ Put in Back cabinet').waitFor();
+  const where = (db.prepare(`SELECT s.name FROM copies c JOIN editions e ON e.id = c.edition_id JOIN shelves s ON s.id = c.shelf_id WHERE e.title = 'Overflow Dragons'`).get() as any).name;
+  assert.equal(where, 'Back cabinet');
+  // Unticking “full” in the shelf's settings is saved.
+  await page.goto(`${base}/#/shelves`);
+  await fantasy.locator('summary').click();
+  await fantasy.getByRole('button', { name: 'Edit name, notes and genres' }).click();
+  await dlg().getByText('This shelf is full').click();
+  await dlg().getByRole('button', { name: 'Save' }).click();
+  await page.locator('summary', { hasText: 'Fantasy shelf' }).getByText('Full', { exact: true }).waitFor({ state: 'detached' });
+  assert.equal((db.prepare(`SELECT is_full FROM shelves WHERE name = 'Fantasy shelf'`).get() as any).is_full, 0);
+});

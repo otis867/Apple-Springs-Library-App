@@ -194,7 +194,8 @@ const page = (title, ...content) => h('div', {}, h('h1', {}, title), ...content)
 const reload = () => route();
 const link = (href, text) => h('a', { href }, text);
 /** Shelf picker for copies (shelves are made on the Shelves page or in Quick add). */
-const shelfSelect = (name, value = '') => select(name, [['', 'Not on a shelf'], ...(meta.shelves ?? []).map(s => [String(s.id), s.name])], value == null ? '' : String(value));
+const shelfLabel = (s) => `${s.name}${s.storage ? ' (storage)' : ''}${s.full ? ' (full)' : ''}`;
+const shelfSelect = (name, value = '') => select(name, [['', 'Not on a shelf'], ...(meta.shelves ?? []).map(s => [String(s.id), shelfLabel(s)])], value == null ? '' : String(value));
 
 // ------------------------------------------------------------------ dashboard
 async function dashboardView() {
@@ -959,7 +960,7 @@ async function quickAddView() {
   const donationCard = h('div', { class: 'card donation-card' },
     h('div', { class: 'shelf-name' }, 'This donation'),
     h('label', { for: 'auto-shelve', style: 'font-weight:400' }, autoShelve, ' Put each book on its shelf automatically'),
-    h('p', { class: 'small muted', style: 'margin:6px 0' }, 'Shelves are matched by the genres ticked for them (Shelves & locations → Edit name, notes and genres).'), tally);
+    h('p', { class: 'small muted', style: 'margin:6px 0' }, 'Shelves are matched by the genres ticked for them (Shelves & locations → Edit name, notes and genres). When a book’s shelf is marked full, it goes to a storage cabinet instead.'), tally);
   // The top of the page describes the tab you're on.
   const intro = h('p', { class: 'quickadd-intro' });
   // On a phone the explanation folds away (tap to read it); on a computer it's open.
@@ -984,12 +985,13 @@ async function quickAddView() {
   const shelfSel = h('select', { id: 'fillshelf', onchange: () => setShelf(shelfSel.value) });
   const banner = h('div', { class: 'shelf-banner', 'aria-live': 'polite' });
   const nextBtn = h('button', { class: 'primary', type: 'button', onclick: () => nextShelf() });
-  const drawShelves = () => { clear(shelfSel).append(h('option', { value: '' }, 'Not on a shelf'), ...(meta.shelves ?? []).map(s => h('option', { value: String(s.id) }, s.name))); shelfSel.value = shelfId; };
+  const drawShelves = () => { clear(shelfSel).append(h('option', { value: '' }, 'Not on a shelf'), ...(meta.shelves ?? []).map(s => h('option', { value: String(s.id) }, shelfLabel(s)))); shelfSel.value = shelfId; };
   const drawBanner = () => {
     const n = scannedHere.get(shelfId) ?? 0, list = meta.shelves ?? [], i = list.findIndex(s => String(s.id) === shelfId);
     clear(banner).append(shelfId
       ? [h('div', { class: 'small muted' }, 'Now filling'), h('div', { class: 'shelf-name' }, shelfName(shelfId)),
          h('div', { class: 'small' }, list[i]?.genres?.length ? `For: ${list[i].genres.join(', ')} — other genres get a “wrong shelf?” warning` : 'Any genre'),
+         list[i]?.full ? h('div', { class: 'small', style: 'color:var(--warn);font-weight:600' }, '⚠ This shelf is marked full.') : null,
          h('div', {}, `${n} book${n === 1 ? '' : 's'} scanned onto this shelf so far`)]
       : [h('div', { class: 'shelf-name' }, 'No shelf picked'), h('div', { class: 'small' }, 'Books scanned now won’t be on a shelf. Pick a shelf, or add one, to start filling it.')]);
     nextBtn.textContent = !shelfId ? (list.length ? 'Start the first shelf' : 'Add your first shelf') : i < list.length - 1 ? `Done with this shelf → ${list[i + 1].name}` : 'Done with this shelf → new shelf';
@@ -1045,7 +1047,7 @@ async function quickAddView() {
   };
   // Sorting a donation: the book's genre in big letters and where it goes, with one click (or automatically) to shelve it.
   const placementBox = (r, codes) => {
-    const p = r.placement ?? { genre: null, shelves: [] };
+    const p = r.placement ?? { genre: null, shelves: [], goes: null };
     const genre = p.genre ?? 'Genre not known';
     sorted.set(genre, (sorted.get(genre) ?? 0) + 1);
     const status = h('div', { class: 'small' });
@@ -1053,19 +1055,28 @@ async function quickAddView() {
       try {
         for (const c of codes) await put(`/api/copies/${c}/shelf`, { shelf_id: s.id });
         sortedShelves.set(s.name, (sortedShelves.get(s.name) ?? 0) + 1); drawTally();
-        clear(status).append(h('span', { class: 'badge b-ok' }, `✓ Put on ${s.name}`), auto ? ' (automatically)' : '');
-        announce(`${r.title}: ${genre}. Put on ${s.name}.`);
+        clear(status).append(h('span', { class: 'badge b-ok' }, s.storage ? `✓ Put in ${s.name}` : `✓ Put on ${s.name}`), auto ? ' (automatically)' : '');
+        announce(`${r.title}: ${genre}. ${s.storage ? 'Put in' : 'Put on'} ${s.name}.`);
       } catch (x) { alert(x.message); }
     };
-    const box = h('div', { class: 'placement' },
+    // Where it goes: a shelf for its genre with room; if they're all full, a storage cabinet.
+    const goes = p.goes;
+    const others = p.shelves.filter(s => !s.full && s.id !== goes?.id);
+    const allFull = p.shelves.length && p.shelves.every(s => s.full);
+    const box = h('div', { class: `placement${goes?.storage ? ' to-storage' : ''}` },
       h('div', { class: 'placement-genre' }, genre),
-      p.shelves.length ? h('div', { class: 'placement-shelf' }, 'Goes on ', h('strong', {}, p.shelves[0].name), p.shelves.length > 1 ? h('span', { class: 'small muted' }, ` (also fits: ${p.shelves.slice(1).map(s => s.name).join(', ')})`) : null)
+      goes && !goes.storage ? h('div', { class: 'placement-shelf' }, 'Goes on ', h('strong', {}, goes.name),
+          others.length ? h('span', { class: 'small muted' }, ` (also fits: ${others.map(s => s.name).join(', ')})`) : null)
+        : goes?.storage ? h('div', { class: 'placement-shelf' }, h('div', { class: 'small' }, `${goes.why} —`), 'Put it in ', h('strong', {}, goes.name), h('span', { class: 'small muted' }, ' (storage)'))
+        : allFull ? h('div', { class: 'small' }, `${p.shelves.map(s => s.name).join(' and ')} ${p.shelves.length === 1 ? 'is' : 'are'} full, and no storage cabinet has room. Add one under Shelves & locations (tick “This is a storage cabinet”).`)
         : h('div', { class: 'small' }, p.genre ? `No shelf is set up for ${p.genre} yet. Tick ${p.genre} on a shelf under Shelves & locations, or put it on any shelf later.` : 'The book services didn’t say. Set its genre on the book’s page (Open → Edit details).'),
-      p.shelves.length ? h('div', { class: 'row', style: 'margin-top:6px' }, p.shelves.slice(0, 3).map((s, i) => h('button', { type: 'button', class: i ? '' : 'primary', onclick: () => putOn(s) }, `Put it on ${s.name}`))) : null,
+      goes ? h('div', { class: 'row', style: 'margin-top:6px' },
+        h('button', { type: 'button', class: 'primary', onclick: () => putOn(goes) }, goes.storage ? `Put it in ${goes.name}` : `Put it on ${goes.name}`),
+        others.slice(0, 2).map(s => h('button', { type: 'button', onclick: () => putOn(s) }, `Put it on ${s.name}`))) : null,
       status);
     drawTally();
-    if (autoShelve.checked && p.shelves.length) putOn(p.shelves[0], true);
-    else announce(`${r.title}: ${genre}.${p.shelves.length ? ` Goes on ${p.shelves[0].name}.` : ''}`);
+    if (autoShelve.checked && goes) putOn(goes, true);
+    else announce(`${r.title}: ${genre}.${goes ? (goes.storage ? ` ${goes.why}. Put it in ${goes.name}.` : ` Goes on ${goes.name}.`) : ''}`);
     return box;
   };
   // A book already in the library: add this one as another copy, or cancel.
@@ -1660,7 +1671,16 @@ function shelfFields(s = {}) {
     field('Notes (optional)', input('notes', s.notes, { placeholder: 'e.g. left of the front desk, bottom two rows' })),
     h('fieldset', { class: 'genre-picks' }, h('legend', {}, 'Genres that go on this shelf (optional)'),
       h('p', { class: 'small muted', style: 'margin:0 0 6px' }, 'A book of another genre put on this shelf gets a “wrong shelf?” warning. Leave them all unticked for a shelf that holds anything.'),
-      h('div', { class: 'genre-pick-list' }, boxes)), hidden);
+      h('div', { class: 'genre-pick-list' }, boxes)), hidden,
+    // Full / storage: each checkbox keeps a hidden 1/0 so that unticking is saved too.
+    ...[['is_full', 'This shelf is full', 'New books for it are sent to a storage cabinet instead (Quick add → Sort a donation).', s.is_full ?? s.full],
+        ['is_storage', 'This is a storage cabinet (e.g. in the back room)', 'Takes books whose shelf is full. Tick genres above to keep a cabinet for certain genres, or none for anything. Students see “In storage — ask the librarian”.', s.is_storage ?? s.storage]]
+      .map(([name, label, hint, on]) => {
+        const v = h('input', { type: 'hidden', name, value: on ? '1' : '0' });
+        return h('div', { class: 'field' }, h('label', { style: 'font-weight:400' },
+          h('input', { type: 'checkbox', checked: !!on, onchange: (e) => { v.value = e.target.checked ? '1' : '0'; } }), ' ', h('strong', {}, label)),
+          h('div', { class: 'hint' }, hint), v);
+      }));
 }
 /** A “maybe the wrong shelf” notice with one-click fixes: move the copy to a shelf it fits, or say it belongs here. */
 function shelfWarningBox(w, code, { onMoved, codes = [code], editionId = null } = {}) {
@@ -1690,12 +1710,15 @@ async function shelvesView() {
     const list = h('div');
     const box = h('details', { class: 'card shelf-row' },
       h('summary', {}, h('strong', {}, s.name), ` · ${s.copies} book${s.copies === 1 ? '' : 's'}`,
+        s.is_storage ? h('span', {}, ' ', h('span', { class: 'badge b-info' }, 'Storage cabinet')) : null,
+        s.is_full ? h('span', {}, ' ', h('span', { class: 'badge b-warn' }, 'Full')) : null,
         s.genres.length ? h('span', {}, ' · for ', s.genres.map(g => g.name).join(', ')) : h('span', { class: 'muted' }, ' · any genre'),
         s.misplaced ? h('span', {}, ' ', h('span', { class: 'badge b-warn' }, `${s.misplaced} may be on the wrong shelf`)) : null,
         s.notes ? h('span', { class: 'muted' }, ` · ${s.notes}`) : null),
       list,
       edit ? h('div', { class: 'row', style: 'margin-top:8px' },
         h('button', { onclick: save(async () => { const d = await dialog(`Edit “${s.name}”`, shelfForm(s)); if (!d) throw null; await put(`/api/shelves/${s.id}`, d); }) }, 'Edit name, notes and genres'),
+        h('button', { onclick: save(async () => put(`/api/shelves/${s.id}`, { is_full: s.is_full ? '0' : '1' })) }, s.is_full ? 'Not full any more' : 'Mark full'),
         h('button', { onclick: save(async () => {
           const d = await confirmDialog(`Delete “${s.name}”`, `${s.copies ? `Its ${s.copies} book${s.copies === 1 ? '' : 's'} stay in the library, just not on a shelf. ` : ''}This can’t be undone.`, 'Delete shelf');
           if (!d) throw null; await api('DELETE', `/api/shelves/${s.id}`);

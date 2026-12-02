@@ -251,3 +251,4 @@ label.btn:has(.file-hidden:focus-visible) { outline: 3px solid var(--focus); out
   .quickadd-scan form.row > button { flex: 1 1 auto; }
   .answer-row > button { flex: 1 1 100%; }
 }
+.placement.to-storage { border-color: var(--warn); }
