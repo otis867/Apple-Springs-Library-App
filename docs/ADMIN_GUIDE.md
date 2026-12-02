@@ -141,6 +141,7 @@ from everyone's sign-in, so you can give it to whoever should be allowed to do i
 - **Use it:** anyone who can edit the catalog — from **Catalog** (link at the bottom: *Erase all books…*) or Settings —
   clicks **Erase all books…**, types **ERASE ALL BOOKS** and the **erase password**, then **Erase all books**.
 
-Every book and copy is erased (like “Delete book”), including copies that are checked out and their holds. Students,
+Every book and copy is erased (like “Delete book”), including copies that are checked out and their holds, and
+**copy numbers start over at AS0001** (the next copy you add is AS0001). Students,
 staff accounts, shelves and settings stay; fines and payments stay on students' balances. **A backup is made first** —
 to undo, open **Backups** and restore the newest backup.

@@ -2198,7 +2198,7 @@ function eraseAllBox() {
     h('h2', { style: 'margin-top:0' }, 'Erase all books'),
     h('p', {}, 'Start the catalog over — for example after trying the app out with test books. ',
       h('strong', {}, 'Every book and copy is erased'), ' (as with “Delete book”), including copies that are checked out and their holds. ',
-      'Students, staff accounts, shelves and settings stay. Fines and payments stay on students’ balances.'),
+      'Copy numbers start over too, so the next copy added is AS0001 again. Students, staff accounts, shelves and settings stay. Fines and payments stay on students’ balances.'),
     h('p', {}, 'It needs the ', h('strong', {}, 'erase password'), ' (an administrator sets it). A backup is made first, so a mistake can be undone (Backups → Restore).'),
     h('button', { class: 'danger', onclick: async () => {
       clear(out);
@@ -2209,14 +2209,14 @@ function eraseAllBox() {
       const d = await dialog('Erase all books?', h('div', {},
         alertBox('warn', `This erases ${p.books} book${p.books === 1 ? '' : 's'} and ${p.copies} cop${p.copies === 1 ? 'y' : 'ies'}.`,
           [p.checked_out ? `${p.checked_out} ${p.checked_out === 1 ? 'is' : 'are'} checked out right now and will be erased too. ` : '',
-           p.holds ? `${p.holds} hold${p.holds === 1 ? '' : 's'} will be cancelled. ` : '', 'Students, staff, shelves and settings stay.'].join('')),
+           p.holds ? `${p.holds} hold${p.holds === 1 ? '' : 's'} will be cancelled. ` : '', `Copy numbers start over at ${p.first_code}. `, 'Students, staff, shelves and settings stay.'].join('')),
         field('Type ERASE ALL BOOKS', input('confirm', '', { required: true, autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false' })),
         field('Erase password', input('password', '', { type: 'password', required: true, autocomplete: 'off' }), 'not your sign-in password')),
         { submit: 'Erase all books', danger: true });
       if (!d) return;
       try {
         const r = await post('/api/catalog/erase-all', d);
-        out.append(alertBox('ok', `Erased ${r.erased} book${r.erased === 1 ? '' : 's'} (${r.copies} cop${r.copies === 1 ? 'y' : 'ies'}).`,
+        out.append(alertBox('ok', `Erased ${r.erased} book${r.erased === 1 ? '' : 's'} (${r.copies} cop${r.copies === 1 ? 'y' : 'ies'}). The next copy you add will be ${r.first_code}.`,
           'A backup was made first: to undo, open Backups → Restore the newest backup.'));
         meta = await get('/api/meta');
       } catch (x) { out.append(errorBox(x)); }

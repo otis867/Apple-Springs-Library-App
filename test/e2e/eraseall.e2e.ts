@@ -63,6 +63,7 @@ test('a staff member erases all books from the Catalog page with the erase passw
   assert.equal(await page.getByRole('button', { name: /Set erase password|Change erase password/ }).count(), 0, 'staff can’t change the erase password');
   await page.getByRole('button', { name: 'Erase all books…' }).click();
   await dlg().getByText('This erases 3 books and 6 copies.').waitFor();
+  await dlg().getByText(/Copy numbers start over at AS0001/).waitFor();
   await dlg().getByLabel('Type ERASE ALL BOOKS').fill('ERASE ALL BOOKS');
   await dlg().getByLabel('Erase password').fill('helper-sign-in-1');                // their own sign-in password: no
   await dlg().getByRole('button', { name: 'Erase all books' }).click();
@@ -72,10 +73,18 @@ test('a staff member erases all books from the Catalog page with the erase passw
   await dlg().getByLabel('Type ERASE ALL BOOKS').fill('ERASE ALL BOOKS');
   await dlg().getByLabel('Erase password').fill('give-me-out-42');
   await dlg().getByRole('button', { name: 'Erase all books' }).click();
-  await page.getByText('Erased 3 books (6 copies).').waitFor({ timeout: 30000 });
+  await page.getByText('Erased 3 books (6 copies). The next copy you add will be AS0001.').waitFor({ timeout: 30000 });
   assert.equal((db.prepare('SELECT COUNT(*) n FROM editions WHERE erased = 0').get() as any).n, 0);
   assert.equal((db.prepare('SELECT COUNT(*) n FROM borrowers').get() as any).n, 1, 'students stay');
   const bk = db.prepare(`SELECT status FROM backups ORDER BY id DESC LIMIT 1`).get() as any;
   assert.ok(bk && bk.status !== 'failed', 'a backup was made first');
+  // A complete start over: the next copy added is AS0001 again.
+  await page.goto(`${base}/#/catalog`);
+  const r = await page.evaluate(async () => {
+    const h = { 'Content-Type': 'application/json', 'X-Requested-With': 'library-app' };
+    const ed = await (await fetch('/api/editions', { method: 'POST', headers: h, body: JSON.stringify({ title: 'First Real Book', confirm_distinct_reason: 'test' }) })).json();
+    return (await fetch(`/api/editions/${ed.id}/copies`, { method: 'POST', headers: h, body: JSON.stringify({ count: 1 }) })).json();
+  });
+  assert.equal(JSON.stringify(r).match(/AS\d+/)?.[0], 'AS0001', JSON.stringify(r));
   assert.deepEqual(errs, []);
 });

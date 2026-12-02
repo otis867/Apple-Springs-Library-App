@@ -12,6 +12,8 @@ import type { StaffUser } from './auth.js';
 import { audit } from './audit.js';
 import { COVER_DIR } from './lookup.js';
 import { badRequest, conflict, notFound } from '../lib/errors.js';
+import { formatCopyCode } from './catalog.js';
+import { getSetting } from './settings.js';
 
 export type DeletePlan = { id: number; title: string; mode: 'delete' | 'blocked'; copies: number; checked_out: string[]; holds: number; checkouts: number };
 
@@ -122,13 +124,14 @@ export function eraseAllPreview(db: DB) {
     copies: n(`SELECT COUNT(*) n FROM copies c JOIN editions e ON e.id = c.edition_id AND e.erased = 0 WHERE c.status <> 'withdrawn'`),
     checked_out: n(`SELECT COUNT(*) n FROM copies c JOIN editions e ON e.id = c.edition_id AND e.erased = 0 WHERE c.status = 'checked_out'`),
     holds: n(`SELECT COUNT(*) n FROM holds h JOIN editions e ON e.id = h.edition_id AND e.erased = 0 WHERE h.status IN ('waiting', 'ready')`),
+    first_code: formatCopyCode(getSetting(db, 'copy_id_prefix', 'AS'), 1),   // copy numbers start again here
   };
 }
 
 export const ERASE_ALL_WORDS = 'ERASE ALL BOOKS';
 /**
  * Start the catalog over (e.g. after trying the app out with test books): every book and copy is erased the same way as
- * “Delete book”, including copies that are checked out and their holds. Students, staff, shelves and settings stay;
+ * “Delete book”, including copies that are checked out and their holds, and copy numbers start again at AS0001. Students, staff, shelves and settings stay;
  * fines and payments stay on students' balances (without the book's name). Needs the erase password and the words
  * ERASE ALL BOOKS, and a verified backup is made first so a mistake can be undone (Backups → Restore).
  */
@@ -137,14 +140,18 @@ export async function eraseAllBooks(db: DB, actor: StaffUser, input: { password?
   if (String(input.confirm ?? '').trim().toUpperCase() !== ERASE_ALL_WORDS) throw badRequest(`Type ${ERASE_ALL_WORDS} to confirm.`);
   deps.checkPassword(input.password);
   const before = eraseAllPreview(db);
-  if (!before.books) return { erased: 0, copies: 0, backup_id: null };
+  if (!before.books) return { erased: 0, copies: 0, backup_id: null, first_code: before.first_code };
   const b = await deps.backup();
   if (!b.verified) throw conflict('backup_failed', 'The backup made before erasing could not be checked, so nothing was erased.', 'Check the Backups page, then try again.');
   const ids = (db.prepare(`SELECT id, cover_file FROM editions WHERE erased = 0`).all() as { id: number; cover_file: string | null }[]);
   db.transaction(() => {
     for (const e of ids) eraseBook(db, e.id);
+    // A complete start over: copy numbers begin again at AS0001. The few copies kept (blanked) only because a fine or
+    // payment points at them give up their number, so it can be used again.
+    db.prepare(`UPDATE copies SET copy_code = 'ERASED-' || id WHERE edition_id IN (SELECT id FROM editions WHERE erased = 1)`).run();
+    db.prepare(`UPDATE id_sequences SET next_value = 1 WHERE name = 'copy'`).run();
     audit(db, { staffId: actor.id, action: 'catalog.erased_all', entityType: 'edition', details: { books: before.books, copies: before.copies, backup_id: b.id } });
   }).immediate();
   for (const e of ids) if (e.cover_file) fs.rmSync(path.join(COVER_DIR, path.basename(e.cover_file)), { force: true });
-  return { erased: before.books, copies: before.copies, backup_id: b.id };
+  return { erased: before.books, copies: before.copies, backup_id: b.id, first_code: before.first_code };
 }

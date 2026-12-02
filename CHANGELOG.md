@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.35.2 — Erase all books starts copy numbers over
+- After **Erase all books**, copy numbers start again at **AS0001** — a complete start over. (A copy kept only because
+  a fine or payment points at it gives up its number, so the number can be used again; the fine stays.)
+- Deleting a single book still never reuses its copy numbers.
+
 ## 0.35.1 — Erase all books
 - **Erase all books** starts the catalog over (e.g. after testing): every book and copy is erased, including
   checked-out copies and their holds; students, staff, shelves and settings stay. A verified **backup is made first**
