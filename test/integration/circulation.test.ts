@@ -201,13 +201,16 @@ test('return date correction posts a linked correction, keeping history', () => 
   assert.equal((db.prepare('SELECT COUNT(*) n FROM ledger_entries').get() as any).n, 2);
 });
 
-test('copy IDs are sequential, unique and never reused', () => {
+test('copy IDs are sequential and unique; a withdrawn copy keeps its number; past AS9999 comes AS10000', () => {
   const { db } = setup();
-  db.prepare(`UPDATE id_sequences SET next_value = 9998 WHERE name = 'copy'`).run();
   const { id, codes } = book(db, 'Big', 3);
-  assert.deepEqual(codes, ['AS9998', 'AS9999', 'AS10000']);
-  db.prepare(`UPDATE copies SET status = 'withdrawn' WHERE copy_code = 'AS10000'`).run();
-  assert.deepEqual(addCopies(db, 1, id, 1), ['AS10001']);
+  assert.deepEqual(codes, ['AS0001', 'AS0002', 'AS0003']);
+  db.prepare(`UPDATE copies SET status = 'withdrawn' WHERE copy_code = 'AS0003'`).run();
+  assert.deepEqual(addCopies(db, 1, id, 1), ['AS0004'], 'a withdrawn copy is still on record: its number is taken');
+  // Numbers 1–9999 all taken: the next is AS10000.
+  db.prepare(`WITH RECURSIVE n(x) AS (SELECT 5 UNION ALL SELECT x + 1 FROM n WHERE x < 9999)
+              INSERT INTO copies (copy_code, edition_id) SELECT 'AS' || substr('0000' || x, -4), ? FROM n`).run(id);
+  assert.deepEqual(addCopies(db, 1, id, 2), ['AS10000', 'AS10001']);
 });
 
 // ------------------------------------------------------------------ no printed labels: circulation by ISBN

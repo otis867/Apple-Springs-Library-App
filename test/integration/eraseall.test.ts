@@ -71,10 +71,15 @@ test('Erase all books starts copy numbers over at AS0001, even when a fine keeps
   assert.deepEqual(b.codes, ['AS0001', 'AS0002'], 'numbering starts over');
 });
 
-test('deleting one book does not restart copy numbers', async () => {
+test('deleting one book: its numbers are used again only if their labels were never printed', async () => {
   const { db, staff } = setup();
   const { deleteBook } = await import('../../src/services/deleteBook.js');
+  const { labelSheet } = await import('../../src/services/labels.js');
   const a = book(db, 'A', 2);
   deleteBook(db, staff, a.id);
-  assert.deepEqual(book(db, 'B', 1).codes, ['AS0003']);
+  assert.deepEqual(book(db, 'B', 1).codes, ['AS0001'], 'no labels printed: the number is free again');
+  const c = book(db, 'C', 1);                                         // AS0002
+  labelSheet(db, staff.id, c.codes, { kind: 'copy' });               // its sticker is printed
+  deleteBook(db, staff, c.id);
+  assert.deepEqual(book(db, 'D', 1).codes, ['AS0003'], 'a printed number is never given to another book');
 });

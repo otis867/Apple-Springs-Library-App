@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { setup, book } from '../helpers.js';
-import { copyNumberGaps } from '../../src/services/catalog.js';
+import { copyNumberGaps, tidyCopyNumbers } from '../../src/services/catalog.js';
+import { labelSheet } from '../../src/services/labels.js';
 import { undoQuickAdd } from '../../src/services/quickadd.js';
 import { deleteBook } from '../../src/services/deleteBook.js';
 import { withdrawCopy } from '../../src/services/circulation.js';
@@ -28,4 +29,36 @@ test('why the highest copy number is more than the number of copies: each unused
   ]);
   assert.equal(g.rows[0].staff, 'Staff Member');
   assert.ok(a.codes.length === 3);
+});
+
+test('Tidy: the highest copies without printed labels move into the unused numbers; printed ones never move', () => {
+  const { db, staff } = setup();
+  const a = book(db, 'A', 5);                                          // AS0001-5
+  undoQuickAdd(db, staff, 'AS0002');
+  undoQuickAdd(db, staff, 'AS0003');
+  labelSheet(db, staff.id, ['AS0005'], { kind: 'copy' });               // AS0005's sticker is printed
+  assert.equal(copyNumberGaps(db).tidyable, true);
+  const t = tidyCopyNumbers(db, staff.id);
+  assert.deepEqual(t.moves, [{ from: 'AS0004', to: 'AS0002' }], 'AS0005 has a printed label, so it stays');
+  const codes = (db.prepare('SELECT copy_code FROM copies WHERE edition_id = ? ORDER BY copy_code').all(a.id) as any[]).map(r => r.copy_code);
+  assert.deepEqual(codes, ['AS0001', 'AS0002', 'AS0005']);
+  assert.equal(copyNumberGaps(db).tidyable, false, 'nothing more can move');
+  assert.deepEqual(book(db, 'B', 2).codes, ['AS0003', 'AS0004'], 'new copies fill the rest');
+  assert.equal(copyNumberGaps(db).highest, 'AS0005');
+  assert.equal(copyNumberGaps(db).in_library, 5);
+  assert.ok(db.prepare(`SELECT 1 FROM audit_events WHERE action = 'copies.renumbered'`).get());
+});
+
+test('“AS0101 but 99 copies”: after the update’s tidy, the highest number is the number of copies; Undo then reuses the number', () => {
+  const { db, staff } = setup();
+  for (let i = 0; i < 101; i++) book(db, `Book ${i + 1}`, 1);
+  undoQuickAdd(db, staff, 'AS0017'); undoQuickAdd(db, staff, 'AS0054');
+  assert.equal(copyNumberGaps(db).highest, 'AS0101');
+  tidyCopyNumbers(db, null);
+  const g = copyNumberGaps(db);
+  assert.equal(g.highest, 'AS0099'); assert.equal(g.in_library, 99); assert.equal(g.unused, 0);
+  const b = book(db, 'Scanned by mistake', 1);
+  assert.deepEqual(b.codes, ['AS0100']);
+  undoQuickAdd(db, staff, 'AS0100');
+  assert.deepEqual(book(db, 'The right book', 1).codes, ['AS0100'], 'the number from the Undo is used by the next scan');
 });

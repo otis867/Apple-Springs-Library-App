@@ -14,6 +14,7 @@ import { retryPendingLookups, lookupIsbn } from './services/lookup.js';
 import { checkAllBooks, checkOnline } from './services/flags.js';
 import { eraseBooksRemovedEarlier } from './services/deleteBook.js';
 import { eraseEarlierUndos } from './services/quickadd.js';
+import { tidyCopyNumbers } from './services/catalog.js';
 import { archiveFinishedGraduates } from './services/yearend.js';
 import { pollSmsStatus } from './services/messaging.js';
 import { prepareReminders } from './services/reports.js';
@@ -54,6 +55,15 @@ try { const n = eraseBooksRemovedEarlier(db); if (n) log(`Erased ${n} book(s) de
 // Quick add “Undo” used to keep the mistaken copy as withdrawn: erase those leftovers too.
 try { const g = archiveFinishedGraduates(db); if (g.archived) log(`Archived ${g.archived} graduate(s) whose last book has come back.`); } catch (e: any) { log(`Could not check graduates: ${e.message}`); }
 try { const r = eraseEarlierUndos(db); if (r.copies) log(`Erased ${r.copies} copy/copies (and ${r.books} book(s)) left over from earlier Quick add undos.`); } catch (e: any) { log(`Could not erase earlier undos: ${e.message}`); }
+// Once, with the update that keeps copy numbers tidy: close the gaps left by earlier Undos and deleted books, so the
+// highest copy number matches the number of copies (no labels have been printed with the numbers that move).
+try {
+  if (!db.prepare(`SELECT 1 FROM settings WHERE key = 'copy_numbers_tidied'`).get()) {
+    const t = tidyCopyNumbers(db, null);
+    db.prepare(`INSERT INTO settings (key, value) VALUES ('copy_numbers_tidied', ?)`).run(new Date().toISOString());
+    if (t.moves.length) log(`Tidied copy numbers: ${t.moves.map(m => `${m.from} → ${m.to}`).join(', ')}.`);
+  }
+} catch (e: any) { log(`Could not tidy copy numbers: ${e.message}`); }
 const runExpiry = () => { try { const n = expireHolds(db).length; if (n) log(`Expired ${n} hold(s) past their pickup deadline.`); } catch (e: any) { log(`Hold expiry failed: ${e.message}`); } };
 runExpiry();
 setInterval(runExpiry, 3600_000).unref();

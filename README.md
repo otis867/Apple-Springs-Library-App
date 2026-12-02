@@ -8,7 +8,7 @@ No subscriptions, cloud accounts or paid services are needed.
 [REQUIREMENTS_CHECKLIST.md](REQUIREMENTS_CHECKLIST.md) for exactly what is done, what is partial, and what needs school approval.
 
 ## What it does
-- **Catalog**: editions (title records) kept separate from physical copies. Every copy gets its own permanent ID (`AS0001`, …), and IDs are never reused. ISBN lookup, covers, genres, formats, tags, series, duplicate review, a comics view, and barcode labels.
+- **Catalog**: editions (title records) kept separate from physical copies. Every copy gets its own ID (`AS0001`, …); numbers stay tidy (the highest matches the number of copies) until a copy's label is printed, and a printed number is never changed or given to another book. ISBN lookup, covers, genres, formats, tags, series, duplicate review, a comics view, and barcode labels.
 - **Circulation**: immediate or batch checkout, fast returns with exception review, renewals, a hold queue and holds shelf, and school-calendar due dates.
 - **Fines**: an append-only ledger. The default overdue fee is $0.50 per calendar day. Payments, waivers, corrections, refunds and replacement charges are each separate records.
 - **Imports**: student rosters and catalog spreadsheets (CSV or Excel), always previewed before anything is saved.

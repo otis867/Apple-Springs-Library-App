@@ -12,7 +12,7 @@ import type { StaffUser } from './auth.js';
 import { audit } from './audit.js';
 import { COVER_DIR } from './lookup.js';
 import { badRequest, conflict, notFound } from '../lib/errors.js';
-import { formatCopyCode } from './catalog.js';
+import { formatCopyCode, retireCopyNumberIfLabelled } from './catalog.js';
 import { getSetting } from './settings.js';
 
 export type DeletePlan = { id: number; title: string; mode: 'delete' | 'blocked'; copies: number; checked_out: string[]; holds: number; checkouts: number };
@@ -53,6 +53,7 @@ export function eraseBook(db: DB, editionId: number): { kept: boolean } {
   const keptCopies = new Set(ids(`SELECT DISTINCT copy_id id FROM loans WHERE copy_id IN (${inList(copies)})
                                   UNION SELECT DISTINCT copy_id FROM ledger_entries WHERE copy_id IN (${inList(copies)})`));
   const goneCopies = copies.filter(c => !keptCopies.has(c));
+  for (const c of goneCopies) retireCopyNumberIfLabelled(db, c);           // a printed label's number is never reused
   for (const t of ['copy_status_history', 'condition_reports', 'inventory_scans', 'inventory_discrepancies'])
     db.prepare(`DELETE FROM ${t} WHERE copy_id IN (${inList(goneCopies)})`).run();
   db.prepare(`DELETE FROM copies WHERE id IN (${inList(goneCopies)})`).run();
@@ -150,6 +151,7 @@ export async function eraseAllBooks(db: DB, actor: StaffUser, input: { password?
     // payment points at them give up their number, so it can be used again.
     db.prepare(`UPDATE copies SET copy_code = 'ERASED-' || id WHERE edition_id IN (SELECT id FROM editions WHERE erased = 1)`).run();
     db.prepare(`UPDATE id_sequences SET next_value = 1 WHERE name = 'copy'`).run();
+    db.prepare('DELETE FROM retired_copy_numbers').run();
     audit(db, { staffId: actor.id, action: 'catalog.erased_all', entityType: 'edition', details: { books: before.books, copies: before.copies, backup_id: b.id } });
   }).immediate();
   for (const e of ids) if (e.cover_file) fs.rmSync(path.join(COVER_DIR, path.basename(e.cover_file)), { force: true });

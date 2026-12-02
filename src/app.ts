@@ -49,7 +49,7 @@ const messagingStatus = messaging.messagingStatus;
 
 const COOKIE = 'asl_session';
 const PUBLIC_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
-export const APP_VERSION = '0.35.5';
+export const APP_VERSION = '0.36.0';
 
 declare global { namespace Express { interface Request { user?: auth.StaffUser; token?: string } } }
 
@@ -636,6 +636,7 @@ export function createApp(db: DB, opts: { clock?: () => Date; onRestart?: () => 
     return { codes, shelf_warning: shelves.shelfWarning(db, id, shelves.shelfIdOrNull(db, req.body?.shelf_id)) };
   }));
   app.get('/api/copies/number-gaps', needs('catalog.view'), wrap(() => catalog.copyNumberGaps(db)));
+  app.post('/api/copies/tidy-numbers', needs('copies.manage'), wrap(req => catalog.tidyCopyNumbers(db, req.user!.id)));
   app.get('/api/copies', needs('catalog.view'), wrap(req => catalog.listCopies(db, { q: String(req.query.q ?? ''), status: String(req.query.status ?? '') || undefined, page: Number(req.query.page) || 1, comics: req.query.comics === '1' })));
   app.get('/api/scan/:code', needs('catalog.view'), wrap(req => {
     const code = String(req.params.code).trim().toUpperCase();

@@ -34,6 +34,8 @@ export function labelSheet(db: DB, staffId: number, codes: string[], opts: { kin
       <div class="hr">${esc(r.copy_code)}</div><div class="t">${esc(r.title.slice(0, 40))}</div></div>`;
   });
   const blanks = Array.from({ length: Math.max(0, Math.min(opts.skip ?? 0, 100)) }, () => '<div class="label blank"></div>');
+  // From now on these copies keep their numbers (the stickers carry them): see tidyCopyNumbers.
+  if (opts.kind !== 'isbn') for (const r of rows) db.prepare(`UPDATE copies SET label_printed_at = COALESCE(label_printed_at, strftime('%Y-%m-%dT%H:%M:%fZ','now')) WHERE copy_code = ?`).run(r.copy_code);
   audit(db, { staffId, action: 'labels.printed', details: { kind: opts.kind ?? 'copy', count: rows.length } });
   const L = layout;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Labels (${rows.length})</title><style>

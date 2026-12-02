@@ -132,6 +132,17 @@ stops it, saves an encrypted backup (kind *pre_upgrade* on the Backups page), ap
 Your data in `~/AppleSpringsLibrary` is kept.
 
 
+## Copy numbers (AS0001, AS0002, …)
+Each new copy gets the **lowest unused number**, so the highest number matches the number of copies. A number left
+by an **Undo** in Quick add, or by a deleted book, is used again by the next copy.
+
+Once a copy's **label is printed**, its number is fixed: it never changes, and if that copy is ever removed its number
+is never given to another book (an old sticker can't point at the wrong book).
+
+**All copies** explains any difference (“Why does the highest copy number not match the number of copies?”) and has
+**Tidy up the numbers now**, which moves the highest-numbered copies *without printed labels* into unused numbers.
+Version 0.36.0 does this once by itself when it first starts.
+
 ## Erase all books (start the catalog over)
 After trying the app out with test books, the catalog can be cleared. **Erase all books has its own password**, separate
 from everyone's sign-in, so you can give it to whoever should be allowed to do it.

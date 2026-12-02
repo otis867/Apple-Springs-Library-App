@@ -1516,26 +1516,35 @@ async function copiesView() {
   };
   const statusSel = select('status', [['', 'All copies in the library'], ...['available', 'checked_out', 'held_for_pickup', 'damaged', 'under_repair', 'missing', 'lost', 'withdrawn'].map(s => [s, s.replace(/_/g, ' ')])], '', { onchange: () => load('', statusSel.value) });
   load();
-  // Copy numbers are never reused: say which numbers aren't in use and why, so “AS0101 but 99 copies” makes sense.
-  const gapsBox = h('div');
-  get('/api/copies/number-gaps').then(g => {
+  // Highest copy number ≠ number of copies? Say which numbers aren't in use and why, and offer to tidy them.
+  const gapsBox = h('div'), msg = h('div');   // msg stays after tidying closes the panel
+  const drawGaps = () => get('/api/copies/number-gaps').then(g => {
+    clear(gapsBox);
     if (!g.highest || g.numbers_used === g.in_library) return;
-    const summary = `Copy numbers given out so far: ${g.numbers_used} (up to ${g.highest}). In the library: ${g.in_library}.` +
+    const summary = `Copy numbers go up to ${g.highest}. In the library: ${g.in_library}.` +
       (g.withdrawn ? ` Withdrawn (kept on record): ${g.withdrawn}.` : '') + (g.unused ? ` Not in use: ${g.unused}.` : '');
-    gapsBox.append(h('details', { class: 'card' }, h('summary', {}, 'Why does the highest copy number not match the number of copies?'),
+    gapsBox.append(h('details', { class: 'card', open: g.tidyable ? '' : null }, h('summary', {}, 'Why does the highest copy number not match the number of copies?'),
       h('p', {}, summary),
-      h('p', { class: 'small muted' }, 'Each copy gets the next number, and a number is never given out again — even when its copy is gone — so an old label can never point at the wrong book. Only Erase all books starts the numbers over.'),
+      h('p', { class: 'small muted' }, 'New copies take the lowest unused number first. Until a copy’s label is printed, its number can still be tidied; once its label is printed, its number never changes and is never given to another book.'),
+      g.tidyable && can('copies.manage') ? h('div', { class: 'row' }, h('button', { class: 'primary', onclick: async () => {
+        try {
+          const r = await post('/api/copies/tidy-numbers', {});
+          clear(msg).append(alertBox('ok', r.moves.length ? `Tidied ${r.moves.length} copy number${r.moves.length === 1 ? '' : 's'}` : 'Nothing to tidy', r.moves.map(m => `${m.from} → ${m.to}`).join(', ')));
+          load(); setTimeout(drawGaps, 0);
+        } catch (x) { clear(msg).append(errorBox(x)); }
+      } }, 'Tidy up the numbers now'), h('span', { class: 'small muted' }, 'The highest-numbered copies without printed labels move into the unused numbers.')) : null,
       g.rows.length ? table([{ key: 'copy_code', label: 'Unused number' }, { key: 'reason', label: 'Why' },
         { key: 'when', label: 'When', render: r => r.when ? fmtTime(r.when) : '—' }, { key: 'staff', label: 'By', render: r => r.staff ?? '—' }], g.rows) : null,
       g.unused > g.rows.length ? h('p', { class: 'small muted' }, `…and ${g.unused - g.rows.length} more.`) : null));
   }).catch(() => {});
+  drawGaps();
   return page('All physical copies', h('div', { class: 'card' }, scanInput(async code => {
     const r = await get(`/api/scan/${encodeURIComponent(code)}`).catch(() => ({ type: 'none' }));
     if (r.type === 'edition') location.hash = `#/catalog/${r.id}`;
     else if (r.type === 'copy') location.hash = `#/copy/${r.code}`;
     else clear(out).append(alertBox('warn', `Nothing matches ${code}.`, 'Scan a library label or the ISBN on the back cover.'));
   }, { label: 'Scan a library label or ISBN to open it' }), out),
-    h('div', { class: 'row' }, field('Filter by status', statusSel)), list, gapsBox);
+    h('div', { class: 'row' }, field('Filter by status', statusSel)), list, msg, gapsBox);
 }
 
 async function copyView(code) {

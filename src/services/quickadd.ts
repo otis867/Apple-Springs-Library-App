@@ -5,7 +5,7 @@
  * ever saved with made-up details: when the lookup finds nothing (or is offline) the ISBN is handed back as "needs details".
  */
 import type { DB } from '../db/database.js';
-import { addCopies, createEdition, editionIdsForIsbn, normalizeIsbn, asStoreCode, editionIdsForStoreCode, normalizeStoreCode, storeCodeNeedsAddOn } from './catalog.js';
+import { retireCopyNumberIfLabelled, addCopies, createEdition, editionIdsForIsbn, normalizeIsbn, asStoreCode, editionIdsForStoreCode, normalizeStoreCode, storeCodeNeedsAddOn } from './catalog.js';
 import fs from 'fs';
 import path from 'path';
 import { lookupIsbn, fetchCover, COVER_DIR } from './lookup.js';
@@ -99,6 +99,7 @@ export function undoQuickAdd(db: DB, staff: StaffUser, copyCode: string) {
   const cover = (db.prepare('SELECT cover_file FROM editions WHERE id = ?').get(c.edition_id) as any)?.cover_file as string | null;
   db.transaction(() => {
     db.prepare('DELETE FROM copy_status_history WHERE copy_id = ?').run(c.id);
+    retireCopyNumberIfLabelled(db, c.id);
     db.prepare('DELETE FROM copies WHERE id = ?').run(c.id);
     // The book itself, if this scan added it (created together with the copy) and nothing else is left of it.
     const e = db.prepare('SELECT id, created_at FROM editions WHERE id = ?').get(c.edition_id) as any;
@@ -128,7 +129,8 @@ export function eraseEarlierUndos(db: DB) {
     let bookGone = false;
     db.transaction(() => {
       db.prepare('DELETE FROM copy_status_history WHERE copy_id = ?').run(c.id);
-      db.prepare('DELETE FROM copies WHERE id = ?').run(c.id);
+      retireCopyNumberIfLabelled(db, c.id);
+    db.prepare('DELETE FROM copies WHERE id = ?').run(c.id);
       // A book the undo had archived because it was left with no copies, and that has nothing else.
       const e = db.prepare('SELECT is_archived, erased FROM editions WHERE id = ?').get(c.edition_id) as any;
       if (e && e.is_archived && !e.erased && !db.prepare('SELECT 1 FROM copies WHERE edition_id = ?').get(c.edition_id)

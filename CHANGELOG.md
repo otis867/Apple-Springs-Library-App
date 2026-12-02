@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.36.0 — Copy numbers match the number of copies
+- **New copies take the lowest unused number**, so a number left by an Undo in Quick add or a deleted book is used
+  again and the highest copy number keeps matching the number of copies.
+- **On the first start of this version**, gaps left earlier are closed once: the highest-numbered copies move into the
+  unused numbers (e.g. AS0100 → AS0017). It's in the start-up log and the Audit log (copies.renumbered).
+- **Printed labels are protected:** once a copy's label sheet is made, its number never moves, and if that copy is
+  removed its number is never given to another book.
+- **All copies → “Tidy up the numbers now”** does the same tidy any time it's needed.
+
 ## 0.35.5 — Why copy numbers run ahead of the count
 - **All copies** explains it when the highest copy number (e.g. AS0101) is more than the number of copies (e.g. 99):
   how many numbers were given out, how many copies are in the library, how many are withdrawn, and each unused

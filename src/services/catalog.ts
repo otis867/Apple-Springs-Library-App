@@ -108,14 +108,69 @@ export function editionIdsForIsbn(db: DB, isbn: string): number[] {
 export function formatCopyCode(prefix: string, n: number): string {
   return prefix + String(n).padStart(4, '0');
 }
-/** Allocate the next never-used copy code. Must run inside a transaction. */
-export function nextCopyCode(db: DB): string {
+/** The number in a copy code (“AS0042” → 42), or null. */
+export function copyNumber(code: string): number | null {
+  const m = /^[A-Za-z]*0*(\d+)$/.exec(code); return m ? Number(m[1]) : null;
+}
+/** Numbers in use (by any copy, withdrawn ones too) or retired (a printed label for a copy that's gone). */
+function takenCopyNumbers(db: DB): Set<number> {
+  const taken = new Set<number>();
+  for (const { copy_code } of db.prepare('SELECT copy_code FROM copies').all() as { copy_code: string }[]) { const n = copyNumber(copy_code); if (n != null) taken.add(n); }
+  for (const { n } of db.prepare('SELECT n FROM retired_copy_numbers').all() as { n: number }[]) taken.add(n);
+  return taken;
+}
+/**
+ * The next copy code: the lowest number not in use — so a number left by an Undo in Quick add or a deleted book is
+ * used again, and the highest number keeps matching the number of copies. Never a retired number (one whose label was
+ * printed). Must run inside a transaction.
+ */
+export function nextCopyCode(db: DB): string { return nextCopyCodes(db, 1)[0]; }
+/** The next `count` copy codes (lowest unused numbers first), worked out in one pass. Must run inside a transaction. */
+export function nextCopyCodes(db: DB, count: number): string[] {
   const prefix = getSetting(db, 'copy_id_prefix', 'AS');
-  for (;;) {
-    const { v } = db.prepare(`UPDATE id_sequences SET next_value = next_value + 1 WHERE name = 'copy' RETURNING next_value - 1 AS v`).get() as { v: number };
-    const code = formatCopyCode(prefix, v);
-    if (!db.prepare('SELECT 1 FROM copies WHERE copy_code = ?').get(code)) return code;
+  const taken = takenCopyNumbers(db);
+  const has = db.prepare('SELECT 1 FROM copies WHERE copy_code = ?');
+  const out: string[] = [];
+  let n = 1;
+  while (out.length < count) {
+    if (!taken.has(n) && !has.get(formatCopyCode(prefix, n))) { out.push(formatCopyCode(prefix, n)); taken.add(n); }
+    n++;
   }
+  // Kept up to date for older code and backups: the number after the highest one given out.
+  db.prepare(`UPDATE id_sequences SET next_value = MAX(next_value, ?) WHERE name = 'copy'`).run(Math.max(...taken) + 1);
+  return out;
+}
+/** A copy that's going away: if its label was printed, its number is retired (never given out again). */
+export function retireCopyNumberIfLabelled(db: DB, copyId: number) {
+  const c = db.prepare('SELECT copy_code, label_printed_at FROM copies WHERE id = ?').get(copyId) as { copy_code: string; label_printed_at: string | null } | undefined;
+  const n = c ? copyNumber(c.copy_code) : null;
+  if (c?.label_printed_at && n != null) db.prepare('INSERT OR IGNORE INTO retired_copy_numbers (n, copy_code) VALUES (?, ?)').run(n, c.copy_code);
+}
+/**
+ * Close the gaps: the highest-numbered copies whose labels haven't been printed move into the unused numbers below
+ * them, so the highest number matches the number of copies. Copies with printed labels never move.
+ */
+export function tidyCopyNumbers(db: DB, staffId: number | null) {
+  return db.transaction(() => {
+    const prefix = getSetting(db, 'copy_id_prefix', 'AS');
+    const taken = takenCopyNumbers(db);
+    const movable = (db.prepare(`SELECT id, copy_code FROM copies WHERE label_printed_at IS NULL`).all() as { id: number; copy_code: string }[])
+      .map(c => ({ ...c, n: copyNumber(c.copy_code) })).filter(c => c.n != null).sort((a, b) => b.n! - a.n!);
+    const moves: { from: string; to: string }[] = [];
+    let free = 1;
+    for (const c of movable) {
+      while (taken.has(free)) free++;
+      if (free >= c.n!) break;                                       // no lower number free: everything is tidy
+      const to = formatCopyCode(prefix, free);
+      db.prepare('UPDATE copies SET copy_code = ? WHERE id = ?').run(to, c.id);
+      taken.delete(c.n!); taken.add(free);
+      moves.push({ from: c.copy_code, to });
+    }
+    const highest = Math.max(0, ...taken);
+    db.prepare(`UPDATE id_sequences SET next_value = ? WHERE name = 'copy'`).run(highest + 1);
+    if (moves.length) audit(db, { staffId, action: 'copies.renumbered', entityType: 'copy', details: { moves } });
+    return { moves };
+  }).immediate();
 }
 
 const norm = (s: unknown) => String(s ?? '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -276,8 +331,9 @@ export function addCopies(db: DB, staffId: number, editionId: number, count: num
   if (cost !== null && (!Number.isFinite(cost) || cost < 0)) throw badRequest('Replacement cost must be a dollar amount.');
   const run = () => {
     const codes: string[] = [];
+    const fresh = nextCopyCodes(db, count);
     for (let i = 0; i < count; i++) {
-      const code = nextCopyCode(db);
+      const code = fresh[i];
       const r = db.prepare('INSERT INTO copies (copy_code, edition_id, condition, shelf_id, shelf_location, replacement_cost_cents) VALUES (?, ?, ?, ?, ?, ?)')
         .run(code, editionId, opts.condition || 'good', shelfId, location, cost);
       db.prepare(`INSERT INTO copy_status_history (copy_id, from_status, to_status, reason, staff_id) VALUES (?, NULL, 'available', 'Copy added', ?)`)
@@ -551,11 +607,10 @@ export function catalogMatchesForWords(db: DB, words: string, limit = 6) {
  */
 export function copyNumberGaps(db: DB, limit = 200) {
   const prefix = getSetting(db, 'copy_id_prefix', 'AS');
-  const highest = ((db.prepare(`SELECT next_value FROM id_sequences WHERE name = 'copy'`).get() as { next_value: number }).next_value) - 1;
   const used = new Set<number>();
-  for (const { copy_code } of db.prepare('SELECT copy_code FROM copies').all() as { copy_code: string }[]) {
-    const m = /^[A-Za-z]*0*(\d+)$/.exec(copy_code); if (m) used.add(Number(m[1]));
-  }
+  for (const { copy_code } of db.prepare('SELECT copy_code FROM copies').all() as { copy_code: string }[]) { const n = copyNumber(copy_code); if (n != null) used.add(n); }
+  const retired = new Map((db.prepare('SELECT n, retired_at FROM retired_copy_numbers').all() as { n: number; retired_at: string }[]).map(r => [r.n, r.retired_at]));
+  const highest = Math.max(0, ...used, ...retired.keys());
   const missing: number[] = [];
   for (let n = 1; n <= highest; n++) if (!used.has(n)) missing.push(n);
   const undo = db.prepare(`SELECT e.occurred_at, a.display_name staff FROM audit_events e LEFT JOIN staff_accounts a ON a.id = e.staff_id
@@ -563,6 +618,7 @@ export function copyNumberGaps(db: DB, limit = 200) {
   const added = db.prepare(`SELECT e.occurred_at FROM audit_events e WHERE e.action = 'copies.added' AND e.details LIKE ? ORDER BY e.id DESC LIMIT 1`);
   const rows = missing.slice(0, limit).map(n => {
     const code = formatCopyCode(prefix, n);
+    if (retired.has(n)) return { copy_code: code, reason: 'Its label was printed, then the copy was removed — never used again', when: retired.get(n)!, staff: null };
     const u = undo.get(code) as { occurred_at: string; staff: string | null } | undefined;
     if (u) return { copy_code: code, reason: 'Undo in Quick add (a scan by mistake)', when: u.occurred_at, staff: u.staff };
     const a = added.get(`%"${code}"%`) as { occurred_at: string } | undefined;
@@ -571,5 +627,8 @@ export function copyNumberGaps(db: DB, limit = 200) {
   });
   const withdrawn = (db.prepare(`SELECT COUNT(*) n FROM copies WHERE status = 'withdrawn'`).get() as { n: number }).n;
   const inLibrary = (db.prepare(`SELECT COUNT(*) n FROM copies WHERE status <> 'withdrawn'`).get() as { n: number }).n;
-  return { highest: highest > 0 ? formatCopyCode(prefix, highest) : null, numbers_used: highest, in_library: inLibrary, withdrawn, unused: missing.length, rows };
+  // Gaps that tidying could close (unused numbers below a copy whose label hasn't been printed).
+  const tidyable = (db.prepare('SELECT copy_code FROM copies WHERE label_printed_at IS NULL').all() as { copy_code: string }[])
+    .some(c => { const n = copyNumber(c.copy_code); return n != null && missing.some(m => m < n && !retired.has(m)); });
+  return { highest: highest > 0 ? formatCopyCode(prefix, highest) : null, numbers_used: highest, in_library: inLibrary, withdrawn, unused: missing.length, tidyable, rows };
 }

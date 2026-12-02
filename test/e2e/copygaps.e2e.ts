@@ -32,10 +32,14 @@ test('All copies: “Why does the highest copy number not match…” lists the 
     await p.getByLabel('Username').fill('admin'); await p.getByLabel('Password').fill('my-own-password-1');
     await p.getByRole('button', { name: 'Sign in' }).click(); await p.getByRole('heading', { name: 'Dashboard' }).waitFor();
     await p.goto(`${base}/#/copies`);
-    await p.getByText('Why does the highest copy number not match the number of copies?').click();
-    await p.getByText('Copy numbers given out so far: 3 (up to AS0003). In the library: 2. Not in use: 1.').waitFor();
+    await p.getByText('Why does the highest copy number not match the number of copies?').waitFor();
+    await p.getByText('Copy numbers go up to AS0003. In the library: 2. Not in use: 1.').waitFor();   // opens by itself: it can be tidied
     await p.getByRole('cell', { name: 'AS0002' }).waitFor();
     await p.getByRole('cell', { name: 'Undo in Quick add (a scan by mistake)' }).waitFor();
+    await p.getByRole('button', { name: 'Tidy up the numbers now' }).click();
+    await p.getByText('AS0003 → AS0002').waitFor();
+    await p.getByText('Why does the highest copy number not match').waitFor({ state: 'detached' });
+    assert.deepEqual((db.prepare('SELECT copy_code FROM copies ORDER BY copy_code').all() as any[]).map(r => r.copy_code), ['AS0001', 'AS0002']);
     assert.deepEqual(errs, []);
   } finally { await b.close(); }
 });
