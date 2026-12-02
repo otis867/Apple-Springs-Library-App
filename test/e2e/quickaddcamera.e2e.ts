@@ -20,12 +20,19 @@ const db = openDb(path.join(tmp, 'library.db'));
 migrate(db);
 db.prepare(`INSERT INTO staff_accounts (username, display_name, password_hash, role_id, must_change_pw) VALUES ('admin', 'E2E Admin', ?, 1, 0)`).run(hashPassword('my-own-password-1'));
 
-const png = path.join(tmp, 'isbn.png');
+const png = path.join(tmp, 'isbn.png'), storePng = path.join(tmp, 'store.png');
 const vf = 'scale=600:-2,pad=640:480:(ow-iw)/2:(oh-ih)/2:white';
 /** A pretend camera: the barcode held still, or in and out of view (3 s barcode, 2 s nothing, repeating). */
-function video(kind: 'hold' | 'inout') {
+function video(kind: 'hold' | 'inout' | 'store') {
   const out = path.join(tmp, `${kind}.y4m`);
-  if (kind === 'hold') execFileSync('ffmpeg', ['-loglevel', 'error', '-loop', '1', '-i', png, '-t', '4', '-r', '10', '-vf', vf, '-pix_fmt', 'yuv420p', '-y', out]);
+  if (kind === 'store') {
+    // The back of a paperback: the ISBN barcode on top and the store barcode (UPC with its small add-on) under it.
+    execFileSync('ffmpeg', ['-loglevel', 'error', '-i', png, '-i', storePng, '-filter_complex', '[0:v][1:v]vstack=inputs=2:shortest=1[v]', '-map', '[v]', '-y', path.join(tmp, 'both.png')]);
+    // As the phone moves into place it sees only the store barcode for a moment, then both.
+    const fit = 'scale=-2:460,pad=640:480:(ow-iw)/2:(oh-ih)/2:white,setsar=1,fps=10,format=yuv420p';
+    execFileSync('ffmpeg', ['-loglevel', 'error', '-loop', '1', '-t', '1.5', '-i', storePng, '-loop', '1', '-t', '6', '-i', path.join(tmp, 'both.png'),
+      '-filter_complex', `[0:v]scale=-2:230,pad=640:480:(ow-iw)/2:(oh-ih)/2:white,setsar=1,fps=10,format=yuv420p[a];[1:v]${fit}[b];[a][b]concat=n=2:v=1[v]`, '-map', '[v]', '-y', out]);
+  } else if (kind === 'hold') execFileSync('ffmpeg', ['-loglevel', 'error', '-loop', '1', '-i', png, '-t', '4', '-r', '10', '-vf', vf, '-pix_fmt', 'yuv420p', '-y', out]);
   else execFileSync('ffmpeg', ['-loglevel', 'error', '-loop', '1', '-t', '3', '-i', png, '-f', 'lavfi', '-t', '2', '-i', 'color=white:s=640x480:r=10',
     '-filter_complex', `[0:v]${vf},fps=10,format=yuv420p[a];[1:v]format=yuv420p[b];[a][b]concat=n=2:v=1[v]`, '-map', '[v]', '-y', out]);
   return out;
@@ -33,12 +40,17 @@ function video(kind: 'hold' | 'inout') {
 let server: any, base = '';
 before(async () => {
   fs.writeFileSync(png, await bwipjs.toBuffer({ bcid: 'ean13', text: '9780545349239', scale: 4, height: 18, includetext: true, paddingwidth: 20, paddingheight: 20, backgroundcolor: 'FFFFFF' } as any));
+  // Same width as the ISBN picture so the two stack.
+  const isbnW = (await bwipjs.toBuffer({ bcid: 'ean13', text: '9780545349239', scale: 4, height: 18, includetext: true, paddingwidth: 20, paddingheight: 20 } as any)).readUInt32BE(16);
+  const raw = await bwipjs.toBuffer({ bcid: 'upca', text: '070999012346 00799', scale: 4, height: 18, includetext: true, paddingwidth: 20, paddingheight: 20, backgroundcolor: 'FFFFFF' } as any);
+  fs.writeFileSync(path.join(tmp, 'store-raw.png'), raw);
+  execFileSync('ffmpeg', ['-loglevel', 'error', '-i', path.join(tmp, 'store-raw.png'), '-vf', `scale=${isbnW}:-2`, '-y', storePng]);
   server = createApp(db).listen(0, '127.0.0.1'); await new Promise(r => server.once('listening', r));
   base = `http://127.0.0.1:${server.address().port}`;
 });
 after(() => { server?.close(); db.close(); fs.rmSync(tmp, { recursive: true, force: true }); });
 
-async function phoneWithCamera(kind: 'hold' | 'inout') {
+async function phoneWithCamera(kind: 'hold' | 'inout' | 'store') {
   // A fresh start for each test (test data only: the database's own links are switched off just for this cleanup).
   db.pragma('foreign_keys = OFF');
   for (const t of ['copy_status_history', 'copies', 'edition_genres', 'edition_tags', 'edition_series', 'content_flags', 'editions']) db.prepare(`DELETE FROM ${t}`).run();
@@ -84,6 +96,18 @@ test('in and out of view: asks once; repeats only point at the waiting question;
     await page.getByRole('button', { name: 'Stop camera' }).click();
     await page.getByRole('button', { name: 'Cancel' }).click();
     await page.getByText('Cancelled — “The Dragonet Prophecy” wasn’t added.').waitFor();
+    assert.equal(copies(), 1);
+  } finally { await browser.close(); }
+});
+
+test('a paperback with a store barcode under the ISBN barcode: the ISBN is scanned, not the store barcode', async () => {
+  const { browser, page, posts, copies } = await phoneWithCamera('store');
+  try {
+    await page.getByRole('button', { name: /Scan with camera/ }).click();
+    await page.getByText('Added “The Dragonet Prophecy”').waitFor({ timeout: 15000 });
+    await page.waitForTimeout(5000);
+    assert.equal(posts.length, 1, 'one scan: ' + JSON.stringify(posts));
+    assert.ok(String(posts[0]).includes('9780545349239') && !String(posts[0]).includes('070999012346'), String(posts[0]));
     assert.equal(copies(), 1);
   } finally { await browser.close(); }
 });

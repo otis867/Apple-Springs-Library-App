@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.35.3 — Camera picks the ISBN barcode over the store barcode
+- When a book's **store barcode** (UPC) and its **ISBN barcode** are both in the camera's view, the **ISBN is always
+  used** — before, the longer store barcode often won.
+- When the camera sees only the store barcode, it waits about 2 seconds for the ISBN barcode above or below it
+  (“Found the store barcode — looking for the ISBN barcode near it…”). Books that only have a store barcode are still
+  scanned after the wait.
+- A book's store barcode and ISBN barcode count as the same book: moving the phone between them no longer scans
+  the book again.
+
 ## 0.35.2 — Erase all books starts copy numbers over
 - After **Erase all books**, copy numbers start again at **AS0001** — a complete start over. (A copy kept only because
   a fine or payment points at it gives up its number, so the number can be used again; the fine stays.)

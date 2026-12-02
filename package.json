@@ -1,6 +1,6 @@
 {
   "name": "apple-springs-library",
-  "version": "0.35.2",
+  "version": "0.35.3",
   "description": "Apple Springs ISD Library Management System",
   "main": "dist/server.js",
   "scripts": {

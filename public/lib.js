@@ -255,6 +255,46 @@ async function openBackCamera(deviceId) {
   return stream;
 }
 
+const ISBN_SCAN = /^97[89]\d{10}(\d{2}|\d{5})?$/;
+const STORE_SCAN = /^(\d{8}|\d{12,13})(\d{2}|\d{5})?$/;
+/**
+ * Decides which barcode in the camera's view to use, frame by frame (exported for tests). Many books have a store
+ * barcode (UPC, often with a small add-on barcode) as well as the ISBN barcode above or below it:
+ *  - the ISBN barcode always wins when it's in view;
+ *  - a store barcode alone waits a moment (STORE_WAIT_MS) for the ISBN barcode — or the small add-on — to be read
+ *    too, and is only used if no ISBN barcode turns up (some older paperbacks only have a store barcode);
+ *  - a book still in view (any of its barcodes) isn't scanned again until it has left the view for GONE_MS.
+ * Returns { value } to scan, { status } to show, or {}.
+ */
+export function scanPicker(opts = {}, { STORE_WAIT_MS = 2000, GONE_MS = 1500 } = {}) {
+  let last = '', lastAt = 0, lastSeen = 0, book = new Set(), storeSince = 0, storeBest = '', storeLast = 0;
+  return (raw, now) => {
+    const vals = [...new Set(raw.map(v => String(v).trim().toUpperCase()).filter(Boolean))];
+    if (!vals.length) return {};                     // the camera misses frames now and then: keep waiting
+    // Still the book we just scanned? (Any of its barcodes in view.)
+    if (now - lastSeen < GONE_MS && vals.some(v => book.has(v))) { vals.forEach(v => book.add(v)); lastSeen = now; return {}; }
+    const longest = (xs) => [...xs].sort((a, b) => b.length - a.length)[0];
+    const isbns = vals.filter(v => ISBN_SCAN.test(v));
+    const stores = vals.filter(v => STORE_SCAN.test(v) && !ISBN_SCAN.test(v));
+    const others = vals.filter(v => !ISBN_SCAN.test(v) && !STORE_SCAN.test(v));
+    let v = isbns.length ? longest(isbns) : others.length ? others[0] : '';
+    if (!v && stores.length) {
+      const best = longest(stores);
+      // A new wait when the store barcode was out of view for a while, or it's a different book's.
+      if (!storeSince || now - storeLast > GONE_MS || storeBest.slice(0, 12) !== best.slice(0, 12)) { storeSince = now; storeBest = ''; }
+      storeLast = now;
+      if (best.length > storeBest.length) storeBest = best;
+      if (now - storeSince < STORE_WAIT_MS) return { status: 'Found the store barcode — looking for the ISBN barcode near it… (show both if you can)' };
+      v = storeBest;
+    }
+    storeSince = 0; storeBest = '';
+    if (opts.accept && !opts.accept(v)) return { status: opts.rejectHint ?? `Ignored ${v}` };
+    if (v === last && now - lastAt <= (opts.repeatMs ?? 3000)) { lastSeen = now; return {}; }
+    last = v; lastAt = lastSeen = now; book = new Set(vals);
+    return { value: v };
+  };
+}
+
 async function startCamera(box, onScan, opts = {}, deviceId = null) {
   clear(box);
   let stream;
@@ -284,32 +324,23 @@ async function startCamera(box, onScan, opts = {}, deviceId = null) {
   box.append(...[video, status, h('div', { class: 'row' }, h('button', { type: 'button', onclick: stop }, 'Stop camera'), switchBtn),
     switchBtn ? h('p', { class: 'small muted' }, 'Blurry? Tap the picture to refocus, or press Switch camera to try another camera.') : null].filter(Boolean));
   video.play().catch(() => {});
-  // The same barcode counts again only after it has left the camera's view (put that book down, pick up the next
-  // copy) — never just because it stayed in view. lastSeen: when the last scanned barcode was last in view.
-  let last = '', lastAt = 0, lastSeen = 0, waiting = '', waitingSince = 0;
-  const GONE_MS = 1500;
+  // The same book counts again only after it has left the camera's view (put that book down, pick up the next copy) —
+  // never just because it stayed in view. Every barcode seen together with the scanned one (a paperback's store barcode
+  // next to its ISBN barcode) counts as that same book.
+  const pick = scanPicker(opts);
   const loop = async () => {
     if (!video.isConnected) { stopTracks(); return; }     // page changed: turn the camera off
     try {
       const codes = await det.detect(video);
-      // Prefer the reading that includes the small add-on barcode (it's longer).
-      const best = codes.map(c => c.rawValue.trim().toUpperCase()).sort((a, b) => b.length - a.length)[0];
-      // A store barcode without its add-on yet: give the camera a moment to read the small barcode too.
-      const storeOnly = best && /^\d{12,13}$/.test(best) && !/^97[89]/.test(best);
-      if (storeOnly && (waiting !== best || Date.now() - waitingSince < 1200)) {
-        if (waiting !== best) { waiting = best; waitingSince = Date.now(); status.textContent = 'Reading the small barcode next to it…'; }
-      } else if (best) {
-        waiting = '';
-        const v = best;
-        if (opts.accept && !opts.accept(v)) { status.textContent = opts.rejectHint ?? `Ignored ${v}`; }
-        else if (v === last && Date.now() - lastSeen < GONE_MS) { lastSeen = Date.now(); }     // still the same book in view
-        else if (v !== last || Date.now() - lastAt > (opts.repeatMs ?? 3000)) {
-          last = v; lastAt = lastSeen = Date.now(); status.textContent = `Scanned ${v}`; navigator.vibrate?.(80);
-          // Keep the picture too: for older paperbacks the app reads the printed ISBN from it.
-          const frame = await pictureForReading(video).catch(() => null);
-          if (opts.once) { stop(); onScan(v, frame); return; }
-          onScan(v, frame);
-        }
+      const r = pick(codes.map(c => c.rawValue), Date.now());
+      if (r.status) status.textContent = r.status;
+      if (r.value) {
+        const v = r.value;
+        status.textContent = `Scanned ${v}`; navigator.vibrate?.(80);
+        // Keep the picture too: for older paperbacks the app reads the printed ISBN from it.
+        const frame = await pictureForReading(video).catch(() => null);
+        if (opts.once) { stop(); onScan(v, frame); return; }
+        onScan(v, frame);
       }
     } catch { /* frame not ready */ }
     setTimeout(loop, 200);
