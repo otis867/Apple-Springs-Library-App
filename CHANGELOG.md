@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.35.4 — Reads the printed ISBN; ignores the small barcode
+- **The camera only uses the big barcodes.** The small add-on barcode to the right of a store barcode is ignored, so
+  it can't throw scans off any more.
+- **Store barcode only? The printed ISBN is read.** In Quick add, when the camera finds only a store barcode, the app
+  reads the ISBN printed on the book (“ISBN 0-671-72023-6”) from the camera picture first — many paperbacks share one
+  store barcode, but the ISBN says exactly which book it is.
+- **Much better at reading printed ISBNs:** it finds the barcode, then zooms in on the strip around it (tried at a few
+  sizes and straightened a few degrees each way when the phone is held crooked). Only an ISBN whose check digit is
+  right is used. Both old 10-digit ISBNs and new 13-digit ones (978/979, with or without “ISBN-13:” / “ISBN-10:”).
+- Phone photos stored sideways (as iPhones do) are turned upright before reading.
+
 ## 0.35.3 — Camera picks the ISBN barcode over the store barcode
 - When a book's **store barcode** (UPC) and its **ISBN barcode** are both in the camera's view, the **ISBN is always
   used** — before, the longer store barcode often won.

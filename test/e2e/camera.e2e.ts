@@ -121,7 +121,7 @@ test('Add a book: a paperback’s store barcode (UPC) is read by the camera and 
   } finally { await b.close(); }
 });
 
-test('Add a book: a real older paperback (store barcode + small add-on, from a photo) is read as the pair', async () => {
+test('Add a book: a real older paperback (store barcode + small add-on, from a photo): only the big barcode is used', async () => {
   const video = path.join(tmp, 'paperback.y4m');
   execFileSync('ffmpeg', ['-loglevel', 'error', '-loop', '1', '-i', path.join(process.cwd(), 'test', 'fixtures', 'paperback-upc-addon.jpg'), '-t', '4', '-r', '10',
     '-vf', 'scale=640:-2,pad=640:480:(ow-iw)/2:(oh-ih)/2:white', '-pix_fmt', 'yuv420p', '-y', video]);
@@ -132,19 +132,19 @@ test('Add a book: a real older paperback (store barcode + small add-on, from a p
     await signIn(p);
     await p.goto(`${base}/#/catalog/new`);
     await p.getByRole('button', { name: 'Scan ISBN with camera' }).click();
-    await p.waitForFunction(() => (document.querySelector('input[name=upc]') as HTMLInputElement)?.value === '007183100350806974', null, { timeout: 20_000 });
+    await p.waitForFunction(() => /^0?071831003508$/.test((document.querySelector('input[name=upc]') as HTMLInputElement)?.value ?? ''), null, { timeout: 20_000 });
     await p.getByText('Store barcode saved for this book').waitFor();
   } finally { await b.close(); }
 });
 
-async function photoVideo(name: string) {
+async function photoVideo(name: string, picture = 'paperback-back.jpg') {
   const video = path.join(tmp, `${name}.y4m`);
-  execFileSync('ffmpeg', ['-loglevel', 'error', '-loop', '1', '-i', path.join(process.cwd(), 'test', 'fixtures', 'paperback-back.jpg'), '-t', '3', '-r', '5',
+  execFileSync('ffmpeg', ['-loglevel', 'error', '-loop', '1', '-i', path.join(process.cwd(), 'test', 'fixtures', picture), '-t', '3', '-r', '5',
     '-vf', 'scale=1080:1440:force_original_aspect_ratio=decrease,pad=1080:1440:(ow-iw)/2:(oh-ih)/2:white', '-pix_fmt', 'yuv420p', '-y', video]);
   return video;
 }
 
-test('older paperback, nothing typed: Add a book reads both barcodes AND the printed ISBN from the camera picture', async () => {
+test('older paperback, nothing typed: Add a book reads the store barcode AND the printed ISBN from the camera picture', async () => {
   const b = await chromium.launch({ args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-video-capture=${await photoVideo('back1')}`] });
   try {
     const p = await (await b.newContext({ permissions: ['camera'] })).newPage();
@@ -152,7 +152,7 @@ test('older paperback, nothing typed: Add a book reads both barcodes AND the pri
     await p.goto(`${base}/#/catalog/new`);
     await p.getByRole('button', { name: 'Scan ISBN with camera' }).click();
     await p.waitForFunction(() => (document.querySelector('input[name=isbn]') as HTMLInputElement)?.value === '0425067947', null, { timeout: 60_000 });
-    assert.equal(await p.locator('input[name=upc]').inputValue(), '007183100350806974');
+    assert.match(await p.locator('input[name=upc]').inputValue(), /^0?071831003508$/, 'the big barcode only — the small add-on is ignored');
     await p.getByText('ISBN 0425067947 read from the back cover').waitFor();
   } finally { await b.close(); }
 });
@@ -176,7 +176,21 @@ test('older paperback at the Return desk: camera reads the ISBN, asks “Is this
     await d.getByRole('button', { name: 'Yes, link it' }).click();
     await p.getByText(/Death in the Clouds/).first().waitFor();
     await p.waitForFunction(() => document.body.innerText.includes('Returned') || document.body.innerText.includes('Return to shelf'), null, { timeout: 15_000 });
-    assert.equal((db.prepare('SELECT upc FROM editions WHERE id = ?').get(id) as any).upc, '0071831003508+06974');
+    assert.equal((db.prepare('SELECT upc FROM editions WHERE id = ?').get(id) as any).upc, '0071831003508');
     assert.equal((db.prepare('SELECT status FROM copies WHERE copy_code = ?').get(code) as any).status, 'available');
+  } finally { await b.close(); }
+});
+
+test('Quick add, a paperback with only a store barcode and “ISBN 0-671-72023-6” printed under it: the printed ISBN is read', async () => {
+  const b = await chromium.launch({ args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-video-capture=${await photoVideo('storm', 'storm-seed-back.jpg')}`] });
+  try {
+    const p = await (await b.newContext({ permissions: ['camera'] })).newPage();
+    await signIn(p);
+    await p.goto(`${base}/#/catalog/quick`);
+    const posts: string[] = []; p.on('request', r => { if (r.url().endsWith('/api/quick-add')) posts.push(String(r.postData())); });
+    await p.getByRole('button', { name: /Scan with camera/ }).click();
+    await p.getByText('ISBN 0671720236 read from the back cover').waitFor({ timeout: 60_000 });
+    await p.waitForFunction(() => document.body.innerText.includes('0671720236:'), null, { timeout: 20_000 });   // then looked up
+    assert.ok(posts.some(x => x.includes('"isbn":"0671720236"')), JSON.stringify(posts));
   } finally { await b.close(); }
 });

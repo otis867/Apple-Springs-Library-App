@@ -182,10 +182,7 @@ function loadScript(src) {
     document.head.append(s);
   });
 }
-/**
- * The bundled ZXing scanner (loaded on first use), on every device. Browsers' built-in detectors ignore the small
- * add-on barcode next to a paperback's store barcode, which is what identifies older mass-market books.
- */
+/** The bundled ZXing scanner (loaded on first use), on every device: it reads the same way on every phone. */
 export async function createBarcodeDetector() {
   if (!fallbackApi) {
     await loadScript('/vendor/barcode-detector-ponyfill.js');
@@ -255,36 +252,42 @@ async function openBackCamera(deviceId) {
   return stream;
 }
 
-const ISBN_SCAN = /^97[89]\d{10}(\d{2}|\d{5})?$/;
-const STORE_SCAN = /^(\d{8}|\d{12,13})(\d{2}|\d{5})?$/;
+const ISBN_SCAN = /^97[89]\d{10}$/;
+const STORE_SCAN = /^(\d{8}|\d{12,13})$/;
+/** The big barcode only: the small 2- or 5-digit add-on barcode printed to its right is left off (it confuses scans). */
+export function mainBarcode(v) {
+  if (!/^\d+$/.test(v)) return v;
+  // By length: UPC-A (12) or EAN/ISBN (13) with a 2-digit (14, 15) or 5-digit (17, 18) add-on; UPC-E (8) + 2 (10).
+  const main = { 14: 12, 15: 13, 17: 12, 18: 13, 10: 8 }[v.length];
+  return main ? v.slice(0, main) : v;
+}
 /**
  * Decides which barcode in the camera's view to use, frame by frame (exported for tests). Many books have a store
- * barcode (UPC, often with a small add-on barcode) as well as the ISBN barcode above or below it:
+ * barcode (UPC) as well as the ISBN barcode above or below it, and a small add-on barcode to the right:
+ *  - only the big barcodes count: the small add-on is ignored;
  *  - the ISBN barcode always wins when it's in view;
- *  - a store barcode alone waits a moment (STORE_WAIT_MS) for the ISBN barcode — or the small add-on — to be read
- *    too, and is only used if no ISBN barcode turns up (some older paperbacks only have a store barcode);
+ *  - a store barcode alone waits a moment (STORE_WAIT_MS) for an ISBN barcode, and is only used if none turns up
+ *    (then the app reads the ISBN printed on the book from the picture);
  *  - a book still in view (any of its barcodes) isn't scanned again until it has left the view for GONE_MS.
  * Returns { value } to scan, { status } to show, or {}.
  */
 export function scanPicker(opts = {}, { STORE_WAIT_MS = 2000, GONE_MS = 1500 } = {}) {
   let last = '', lastAt = 0, lastSeen = 0, book = new Set(), storeSince = 0, storeBest = '', storeLast = 0;
   return (raw, now) => {
-    const vals = [...new Set(raw.map(v => String(v).trim().toUpperCase()).filter(Boolean))];
+    const vals = [...new Set(raw.map(v => mainBarcode(String(v).trim().toUpperCase())).filter(Boolean))];
     if (!vals.length) return {};                     // the camera misses frames now and then: keep waiting
     // Still the book we just scanned? (Any of its barcodes in view.)
     if (now - lastSeen < GONE_MS && vals.some(v => book.has(v))) { vals.forEach(v => book.add(v)); lastSeen = now; return {}; }
-    const longest = (xs) => [...xs].sort((a, b) => b.length - a.length)[0];
     const isbns = vals.filter(v => ISBN_SCAN.test(v));
     const stores = vals.filter(v => STORE_SCAN.test(v) && !ISBN_SCAN.test(v));
     const others = vals.filter(v => !ISBN_SCAN.test(v) && !STORE_SCAN.test(v));
-    let v = isbns.length ? longest(isbns) : others.length ? others[0] : '';
+    let v = isbns[0] ?? others[0] ?? '';
     if (!v && stores.length) {
-      const best = longest(stores);
+      const best = stores[0];
       // A new wait when the store barcode was out of view for a while, or it's a different book's.
-      if (!storeSince || now - storeLast > GONE_MS || storeBest.slice(0, 12) !== best.slice(0, 12)) { storeSince = now; storeBest = ''; }
+      if (!storeSince || now - storeLast > GONE_MS || storeBest !== best) { storeSince = now; storeBest = best; }
       storeLast = now;
-      if (best.length > storeBest.length) storeBest = best;
-      if (now - storeSince < STORE_WAIT_MS) return { status: 'Found the store barcode — looking for the ISBN barcode near it… (show both if you can)' };
+      if (now - storeSince < STORE_WAIT_MS) return { status: 'Found the store barcode — looking for the ISBN… hold still' };
       v = storeBest;
     }
     storeSince = 0; storeBest = '';

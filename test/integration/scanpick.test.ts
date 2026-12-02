@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 // @ts-expect-error — browser module (plain JS)
-import { scanPicker } from '../../public/lib.js';
+import { scanPicker, mainBarcode } from '../../public/lib.js';
 
 const ISBN = '9780545349239', STORE = '070999012346', STORE_ADDON = '07099901234600799';
 /** Feeds frames 200 ms apart; returns what was scanned. */
@@ -22,10 +22,20 @@ test('the store barcode is read first: it waits for the ISBN barcode instead of 
   assert.deepEqual(run([[STORE], [], [STORE], [], [ISBN], [STORE], [STORE]]), [ISBN], 'missed frames don’t matter');
 });
 
-test('a book with only a store barcode is still scanned (after the short wait), once', () => {
-  const out = run([...times(4, [STORE]), ...times(30, [STORE_ADDON])]);
-  assert.deepEqual(out, [STORE_ADDON], 'the reading with the small add-on, after waiting');
+test('a book with only a store barcode is still scanned (after the short wait), once — the big barcode only, never the small one', () => {
+  assert.deepEqual(run([...times(4, [STORE]), ...times(30, [STORE_ADDON])]), [STORE], 'the small add-on barcode is left off');
   assert.deepEqual(run(times(30, [STORE])), [STORE]);
+  assert.deepEqual(run(times(30, [STORE_ADDON])), [STORE]);
+});
+
+test('the small add-on barcode is ignored: reading it or not is the same book (no extra scans)', () => {
+  assert.deepEqual(run([[ISBN + '51299'], [ISBN], [ISBN + '51299'], [ISBN]]), [ISBN]);
+  assert.deepEqual(run([...times(12, [STORE]), [STORE_ADDON], [STORE], [STORE_ADDON], ...times(5, [STORE])]), [STORE]);
+  assert.equal(mainBarcode('07099901234600799'), STORE);
+  assert.equal(mainBarcode('0070999012346'), '0070999012346', 'a plain 13-digit barcode is never cut');
+  assert.equal(mainBarcode('978054534923951299'), ISBN);
+  assert.equal(mainBarcode('97805453492395'.slice(0, 13) + '12'), ISBN);
+  assert.equal(mainBarcode('AS0001'), 'AS0001');
 });
 
 test('after the ISBN is scanned, the store barcode alone (ISBN slid out of view) is not a new book', () => {

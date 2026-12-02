@@ -45,7 +45,7 @@ export async function quickAdd(db: DB, staff: StaffUser, input: Input, opts: { a
   if (store) {
     const known = editionIdsForStoreCode(db, store);
     if (known.length) return existingBook(db, staff, known[0], input);
-    if (storeCodeNeedsAddOn(db, store)) return { status: 'needs_isbn', store_code: '', reason: 'Several paperbacks share this store barcode. Scan again so the small barcode on its right is read too, or type the ISBN.' };
+    if (storeCodeNeedsAddOn(db, store)) return { status: 'needs_isbn', store_code: '', reason: 'Several paperbacks share this store barcode. Type the ISBN printed on the book, or take a photo of it.' };
     return { status: 'needs_isbn', store_code: store, reason: 'That’s the store barcode (UPC), not the ISBN. Now scan the ISBN barcode — on many paperbacks it is inside the front cover — or type the ISBN printed on the book. The store barcode will be remembered for this book.' };
   }
   const linkStore = normalizeStoreCode(input.store_code ?? null);

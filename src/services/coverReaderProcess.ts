@@ -46,7 +46,8 @@ function start(): Helper {
 }
 
 /** Text lines in a photo, read by the helper process. Rejects (never crashes the library) if the reader fails. */
-export async function readPhotoTextIsolated(image: Buffer, timeoutMs = 30_000): Promise<TextLine[]> {
+/** mode 'isbn': look for the printed ISBN (around the barcodes first) instead of reading a cover. */
+export async function readPhotoTextIsolated(image: Buffer, timeoutMs = 30_000, mode?: 'isbn'): Promise<TextLine[]> {
   if (unavailable || failures >= 3) throw new Error('the photo reader is not available on this computer');
   if (!helper) helper = start();
   const h = helper;
@@ -59,7 +60,7 @@ export async function readPhotoTextIsolated(image: Buffer, timeoutMs = 30_000): 
       const timer = setTimeout(() => { pending.delete(id); h.proc.kill(); bad(new Error('the photo reader took too long')); }, timeoutMs);
       timer.unref();
       pending.set(id, { ok: (l) => { clearTimeout(timer); ok(l); }, bad: (e) => { clearTimeout(timer); bad(e); } });
-      h.proc.send({ id, image });
+      h.proc.send({ id, image, mode });
     });
     failures = 0;
     return lines;

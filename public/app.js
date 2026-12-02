@@ -1122,6 +1122,13 @@ async function quickAddView() {
     results.prepend(row);
     const replace = (node) => { row.replaceWith(node); row = node; };
     const here = mode === 'donation' ? '' : shelfId;               // the shelf when this book was scanned (none when sorting)
+    // Only the store barcode was seen: the ISBN printed on the book says exactly which book it is (many paperbacks
+    // share one store barcode), so read that from the camera picture first.
+    if (picture && isStoreScan(raw)) {
+      const isbn = await isbnFromPicture(picture);
+      if (isbn) { row.remove(); results.prepend(alertBox('info', `ISBN ${isbn} read from the back cover`)); return processScan(isbn); }
+      picture = null;                                                // tried: don't read it again below
+    }
     try {
       const store = isIsbnScan(raw.replace(/\D/g, '')) || /^\d{9}[\dXx]$/.test(raw.replace(/[^\dXx]/g, '')) ? pendingStore : null;
       const r = await post('/api/quick-add', { isbn: raw, store_code: store, shelf_id: here, replacement_cost: cost.value });
@@ -1129,12 +1136,11 @@ async function quickAddView() {
       if (r.status === 'needs_isbn') {
         pendingStore = r.store_code;
         // Older paperback: read the ISBN printed on the back from the camera picture, then carry on by itself.
-        const isbn = picture && r.store_code ? await isbnFromPicture(picture) : null;
-        if (isbn) { replace(alertBox('info', `ISBN ${isbn} read from the back cover`)); return processScan(isbn); }
-        replace(alertBox('info', 'Store barcode', r.reason, r.store_code ? h('div', { class: 'row' }, photoButton('Take a photo of the ISBN', async (blob) => {
-          const found = await isbnFromPicture(blob);
-          if (found) handle(found); else alert(`Couldn’t read the ISBN. ${PHOTO_TIP} Or type it.`);
-        })) : null));
+        replace(alertBox('info', 'Store barcode', picture === null ? 'The ISBN printed on the book couldn’t be read from the camera picture. ' : '', r.reason,
+          h('div', { class: 'row' }, photoButton('Take a photo of the ISBN', async (blob) => {
+            const found = await isbnFromPicture(blob);
+            if (found) handle(found); else alert(`Couldn’t read the ISBN. ${PHOTO_TIP} Or type it.`);
+          }))));
         return;
       }
       if (r.status === 'created' || r.status === 'copy_added') showAdded(r, here, replace);

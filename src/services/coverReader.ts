@@ -10,6 +10,9 @@ import { fileURLToPath } from 'url';
 import ort from 'onnxruntime-node';
 import jpeg from 'jpeg-js';
 import { PNG } from 'pngjs';
+import { createRequire } from 'module';
+
+const require_ = createRequire(import.meta.url);
 
 const MODELS = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'models', 'paddleocr');
 type Img = { w: number; h: number; d: Uint8Array };
@@ -18,7 +21,29 @@ export type TextLine = { text: string; conf: number; h: number; w: number };
 export function decodeImage(buf: Buffer): Img {
   if (buf[0] === 0x89 && buf[1] === 0x50) { const p = PNG.sync.read(buf); return { w: p.width, h: p.height, d: p.data }; }
   const j = jpeg.decode(buf, { useTArray: true, maxMemoryUsageInMB: 512, formatAsRGBA: true });
-  return { w: j.width, h: j.height, d: j.data };
+  // Phone photos are often stored sideways with a note saying which way is up: turn them upright.
+  const turn = ({ 3: 180, 6: 90, 8: 270 } as Record<number, 0 | 90 | 180 | 270>)[exifOrientation(buf)] ?? 0;
+  return rotate({ w: j.width, h: j.height, d: j.data }, turn);
+}
+/** The EXIF “orientation” of a JPEG (1 = upright, 3 = upside down, 6 / 8 = turned), or 1 if it has none. */
+export function exifOrientation(buf: Buffer): number {
+  try {
+    if (buf[0] !== 0xff || buf[1] !== 0xd8) return 1;
+    let i = 2;
+    while (i + 4 < buf.length && buf[i] === 0xff) {
+      const marker = buf[i + 1], len = buf.readUInt16BE(i + 2);
+      if (marker === 0xda) break;                                        // image data starts: no EXIF
+      if (marker === 0xe1 && buf.toString('latin1', i + 4, i + 10) === 'Exif\0\0') {
+        const t = i + 10, le = buf.toString('latin1', t, t + 2) === 'II';
+        const u16 = (o: number) => le ? buf.readUInt16LE(o) : buf.readUInt16BE(o), u32 = (o: number) => le ? buf.readUInt32LE(o) : buf.readUInt32BE(o);
+        const ifd = t + u32(t + 4), n = u16(ifd);
+        for (let k = 0; k < n; k++) { const e = ifd + 2 + k * 12; if (u16(e) === 0x0112) return u16(e + 8); }
+        return 1;
+      }
+      i += 2 + len;
+    }
+  } catch { /* unreadable: treat as upright */ }
+  return 1;
 }
 /** Shrink so the longest side is at most `max` (phone photos can be 12 megapixels). */
 function shrink(img: Img, max: number): Img {
@@ -96,10 +121,10 @@ async function recognize(rec: ort.InferenceSession, keys: string[], img: Img, b:
   }
   return { text: s.trim(), conf: k ? conf / k : 0 };
 }
-async function readLines(img: Img): Promise<TextLine[]> {
+async function readLines(img: Img, maxSide = 960): Promise<TextLine[]> {
   const { det, rec, keys } = await load();
   const out: TextLine[] = [];
-  for (const b of await detect(det, img)) { const r = await recognize(rec, keys, img, b); if (r.text) out.push({ ...r, h: b.y1 - b.y0, w: b.x1 - b.x0 }); }
+  for (const b of await detect(det, img, maxSide)) { const r = await recognize(rec, keys, img, b); if (r.text) out.push({ ...r, h: b.y1 - b.y0, w: b.x1 - b.x0 }); }
   return out;
 }
 const clarity = (ls: TextLine[]) => ls.reduce((s, l) => s + l.text.replace(/[^A-Za-z0-9]/g, '').length * l.conf * l.conf, 0);
@@ -119,6 +144,99 @@ export async function readPhotoText(buf: Buffer): Promise<TextLine[]> {
     if (ratio >= 0.55 && ratio <= 1.8 && deg === 0 && clarity(best) > 60) break;   // a cover read well upright
   }
   return best;
+}
+
+// ------------------------------------------------------------------ the printed ISBN next to a barcode
+/**
+ * Text for finding a book's printed ISBN (“ISBN 0-671-72023-6”). Older paperbacks print it just above or below their
+ * store barcode, small. The barcodes in the photo are found first (ZXing, which also says which way each one runs);
+ * the strip around each one is turned upright, enlarged and read. Only if no ISBN line turns up there is the whole
+ * photo read. Returns all lines read; the caller picks the ISBN (and checks its check digit).
+ */
+export async function readIsbnText(buf: Buffer): Promise<TextLine[]> {
+  const img = shrink(decodeImage(buf), 2400);
+  const out: TextLine[] = [];
+  // Stop once an ISBN with a correct check digit has been read (“ISBN” and its number are often two pieces).
+  const hasIsbn = () => validIsbnAfterLabel(out.map(l => l.text).join('\n'));
+  for (const b of await barcodeBoxes(img).catch(() => [])) {
+    const dx = b.topRight.x - b.topLeft.x, dy = b.topRight.y - b.topLeft.y;
+    const deg: 0 | 90 | 180 | 270 = Math.abs(dx) >= Math.abs(dy) ? (dx >= 0 ? 0 : 180) : (dy < 0 ? 90 : 270);
+    const up = rotate(img, deg);
+    const pts = [b.topLeft, b.topRight, b.bottomLeft, b.bottomRight].map(p => turnPoint(p, deg, img.w, img.h));
+    const x0 = Math.min(...pts.map(p => p.x)), x1 = Math.max(...pts.map(p => p.x)), y0 = Math.min(...pts.map(p => p.y)), y1 = Math.max(...pts.map(p => p.y));
+    const bw = Math.max(1, x1 - x0), bh = Math.max(bw * 0.3, y1 - y0);
+    // The ISBN line is above or below the barcode, and can run past it to the right (beside the small add-on barcode).
+    const strip = crop(up, x0 - bw * 0.5, y0 - bh * 1.3, x1 + bw * 1.0, y1 + bh * 1.3);
+    // A digit misread at one size usually reads right at another; the check digit says which reading is right.
+    // A phone held a little crooked: the strip is also tried straightened a few degrees each way.
+    for (const [size, turn, tilt] of [[1400, 0, 0], [1400, 0, -4], [1400, 0, 4], [1000, 0, 0], [1900, 0, 0], [1400, 0, -8], [1400, 0, 8], [1400, 180, 0]] as const) {
+      const big = tiltBy(resize(strip, size / Math.max(strip.w, strip.h)), tilt);
+      out.push(...await readLines(rotate(big, turn), Math.ceil(size / 32) * 32));
+      if (hasIsbn()) return out;
+    }
+  }
+  out.push(...await readLines(img, 1600));
+  if (!hasIsbn()) out.push(...await readPhotoText(buf));
+  return out;
+}
+/** Is there an ISBN-10 or ISBN-13 with a correct check digit right after the word “ISBN”? */
+export function validIsbnAfterLabel(text: string): boolean {
+  for (const m of text.matchAll(/I\s?S\s?B\s?N(?:[\s-]?10(?=[\s:])|[\s-]?13(?=[\s:]|97[89]))?[^0-9A-Za-z]{0,4}([0-9][0-9Xx\s-]{8,20})/g)) {
+    const d = m[1].replace(/[\s-]/g, '').toUpperCase();
+    for (const len of [13, 10]) {
+      const s = d.slice(0, len);
+      if (s.length !== len || /\d/.test(d[len] ?? '')) continue;
+      if (len === 10 && /^\d{9}[\dX]$/.test(s) && [...s].reduce((a, c, i) => a + (c === 'X' ? 10 : +c) * (10 - i), 0) % 11 === 0) return true;
+      if (len === 13 && /^97[89]\d{10}$/.test(s) && [...s].reduce((a, c, i) => a + +c * (i % 2 ? 3 : 1), 0) % 10 === 0) return true;
+    }
+  }
+  return false;
+}
+type Pt = { x: number; y: number };
+/** Where a point ends up when the picture is turned (as rotate() does). */
+function turnPoint(p: Pt, deg: 0 | 90 | 180 | 270, w: number, h: number): Pt {
+  return deg === 90 ? { x: h - 1 - p.y, y: p.x } : deg === 180 ? { x: w - 1 - p.x, y: h - 1 - p.y } : deg === 270 ? { x: p.y, y: w - 1 - p.x } : p;
+}
+function crop(img: Img, x0: number, y0: number, x1: number, y1: number): Img {
+  const X0 = Math.max(0, Math.floor(x0)), Y0 = Math.max(0, Math.floor(y0)), X1 = Math.min(img.w, Math.ceil(x1)), Y1 = Math.min(img.h, Math.ceil(y1));
+  const W = Math.max(1, X1 - X0), H = Math.max(1, Y1 - Y0), o = new Uint8Array(W * H * 4);
+  for (let y = 0; y < H; y++) o.set(img.d.subarray(((Y0 + y) * img.w + X0) * 4, ((Y0 + y) * img.w + X0 + W) * 4), y * W * 4);
+  return { w: W, h: H, d: o };
+}
+/** Turn a picture by a few degrees (positive = clockwise), keeping its size; corners filled white. */
+function tiltBy(img: Img, deg: number): Img {
+  if (!deg) return img;
+  const a = deg * Math.PI / 180, cos = Math.cos(a), sin = Math.sin(a), cx = img.w / 2, cy = img.h / 2, o = new Uint8Array(img.w * img.h * 4);
+  for (let y = 0; y < img.h; y++) for (let x = 0; x < img.w; x++) {
+    const sx = cos * (x - cx) + sin * (y - cy) + cx, sy = -sin * (x - cx) + cos * (y - cy) + cy, t = (y * img.w + x) * 4;
+    if (sx < 0 || sy < 0 || sx > img.w - 1 || sy > img.h - 1) { o.fill(255, t, t + 4); continue; }
+    for (let c = 0; c < 4; c++) o[t + c] = sample(img, sx, sy, c);
+  }
+  return { w: img.w, h: img.h, d: o };
+}
+function resize(img: Img, s: number): Img {
+  if (Math.abs(s - 1) < 0.05) return img;
+  const W = Math.max(1, Math.round(img.w * s)), H = Math.max(1, Math.round(img.h * s)), o = new Uint8Array(W * H * 4);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) for (let c = 0; c < 4; c++) o[(y * W + x) * 4 + c] = sample(img, x / s, y / s, c);
+  return { w: W, h: H, d: o };
+}
+// ZXing (the same barcode reader the phones use), with its decoder file from this computer — never downloaded.
+let zxing: Promise<typeof import('zxing-wasm/reader')> | null = null;
+function zx() {
+  if (!zxing) zxing = (async () => {
+    const m = await import('zxing-wasm/reader');
+    const wasm = fs.readFileSync(path.join(path.dirname(require_.resolve('zxing-wasm/reader')), '..', '..', 'reader', 'zxing_reader.wasm'));
+    await m.prepareZXingModule({ overrides: { wasmBinary: wasm.buffer.slice(wasm.byteOffset, wasm.byteOffset + wasm.length) as ArrayBuffer }, fireImmediately: true });
+    return m;
+  })().catch(e => { zxing = null; throw e; });
+  return zxing;
+}
+/** Book barcodes (ISBN / store) in a picture, with their corners. */
+export async function barcodeBoxes(img: Img) {
+  const m = await zx();
+  const found = await m.readBarcodes({ data: new Uint8ClampedArray(img.d.buffer, img.d.byteOffset, img.d.length), width: img.w, height: img.h, colorSpace: 'srgb' } as ImageData,
+    { formats: ['EAN-13', 'UPC-A', 'UPC-E', 'EAN-8'], tryHarder: true, tryRotate: true, maxNumberOfSymbols: 4 });
+  return found.filter(f => f.isValid).map(f => ({ text: f.text, ...f.position }));
 }
 
 // ------------------------------------------------------------------ search words from a cover or spine

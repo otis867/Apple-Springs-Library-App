@@ -29,9 +29,9 @@ function getWorker() {
 // Letters text recognition commonly confuses with digits in ISBN fonts.
 const LOOKALIKE: Record<string, string> = { O: '0', D: '0', Q: '0', o: '0', I: '1', l: '1', i: '1', '|': '1', Z: '2', z: '2', S: '5', s: '5', b: '6', k: '6', G: '6', B: '8', g: '9', q: '9' };
 
-/** Find a valid ISBN after the word "ISBN" in recognised text. At most one unreadable character is repaired by the check digit. */
+/** Find a valid ISBN (old 10-digit or new 13-digit, with or without an “ISBN-13:” / “ISBN-10:” label) after the word "ISBN" in recognised text. At most one unreadable character is repaired by the check digit. */
 export function isbnFromText(text: string): string | null {
-  for (const m of text.matchAll(/I\s?S\s?B\s?N[^0-9A-Za-z]{0,4}([0-9A-Za-z|][0-9A-Za-z|\- ]{8,20})/g)) {
+  for (const m of text.matchAll(/I\s?S\s?B\s?N(?:[\s-]?10(?=[\s:])|[\s-]?13(?=[\s:]|97[89]))?[^0-9A-Za-z]{0,4}([0-9A-Za-z|][0-9A-Za-z|\- ]{8,20})/g)) {
     const raw = m[1].replace(/[\s-]/g, '');
     for (const len of [13, 10]) {
       if (raw.length < len) continue;
@@ -71,7 +71,7 @@ const PASSES: [string, boolean][] = [['6', true], ['11', true], ['3', true], ['6
 async function readNow(image: Buffer): Promise<{ isbn: string | null; text: string }> {
   // First the photo text reader (PaddleOCR) — good with real-world photos — then Tesseract's passes as a backup.
   try {
-    const lines = await readPhotoTextIsolated(image);
+    const lines = await readPhotoTextIsolated(image, 30_000, 'isbn');
     const text = lines.map(l => l.text).join('\n');
     const isbn = isbnFromText(text);
     if (isbn) return { isbn, text };
