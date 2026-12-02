@@ -40,6 +40,8 @@ test('All copies: “Why does the highest copy number not match…” lists the 
     await p.getByText('AS0003 → AS0002').waitFor();
     await p.getByText('Why does the highest copy number not match').waitFor({ state: 'detached' });
     assert.deepEqual((db.prepare('SELECT copy_code FROM copies ORDER BY copy_code').all() as any[]).map(r => r.copy_code), ['AS0001', 'AS0002']);
+    // The list shows them in number order.
+    await p.waitForFunction(() => [...document.querySelectorAll('table a[href^="#/copy/"]')].map(a => a.textContent).join(',') === 'AS0001,AS0002', null, { timeout: 10_000 });
     assert.deepEqual(errs, []);
   } finally { await b.close(); }
 });

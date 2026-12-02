@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.36.1 — Copies listed in number order
+- **Copies are listed by number** — AS0001, AS0002, AS0003 … — on All copies, a book's page, shelves and Quick add
+  (before, they were listed in the order they were added, so a copy moved into a gap showed up at the end).
+  AS10000 comes after AS9999.
+- Quick add's **Undo** and **Print labels for these** follow each copy itself, so they stay right even if the copy's
+  number was tidied since it was scanned.
+
 ## 0.36.0 — Copy numbers match the number of copies
 - **New copies take the lowest unused number**, so a number left by an Undo in Quick add or a deleted book is used
   again and the highest copy number keeps matching the number of copies.

@@ -71,7 +71,7 @@ export function shelfWarning(db: DB, editionId: number, shelfId: number | null |
 export function misplacedCopies(db: DB) {
   const rows = db.prepare(`SELECT c.copy_code, c.edition_id, c.shelf_id, s.name shelf, e.title, e.authors, g.name genre
       FROM copies c JOIN editions e ON e.id = c.edition_id AND e.erased = 0 JOIN shelves s ON s.id = c.shelf_id LEFT JOIN genres g ON g.id = e.primary_genre_id
-      WHERE ${MISPLACED('c', 'e')} ORDER BY s.name, e.title COLLATE NOCASE, c.copy_code LIMIT 500`).all() as any[];
+      WHERE ${MISPLACED('c', 'e')} ORDER BY s.name, e.title COLLATE NOCASE, length(c.copy_code), c.copy_code LIMIT 500`).all() as any[];
   return rows.map(r => ({ ...r, genre: r.genre ?? bookGenres(db, r.edition_id)[0] ?? null, fits: shelvesForBook(db, r.edition_id) }));
 }
 
@@ -96,7 +96,7 @@ export function shelfCopies(db: DB, id: number) {
   if (!s) throw notFound('Shelf');
   s.copies = db.prepare(`SELECT c.copy_code, c.status, c.edition_id, e.title, e.authors, g.name genre, ${MISPLACED('c', 'e')} misplaced
       FROM copies c JOIN editions e ON e.id = c.edition_id AND e.erased = 0 LEFT JOIN genres g ON g.id = e.primary_genre_id
-      WHERE c.shelf_id = ? AND c.status <> 'withdrawn' ORDER BY e.authors COLLATE NOCASE, e.title COLLATE NOCASE, c.copy_code`).all(id);
+      WHERE c.shelf_id = ? AND c.status <> 'withdrawn' ORDER BY e.authors COLLATE NOCASE, e.title COLLATE NOCASE, length(c.copy_code), c.copy_code`).all(id);
   s.genres = db.prepare(`SELECT g.id, g.name FROM shelf_genres sg JOIN genres g ON g.id = sg.genre_id WHERE sg.shelf_id = ? ORDER BY g.name`).all(id);
   return s;
 }
@@ -199,7 +199,7 @@ export function shelveCopy(db: DB, staffId: number, code: string, shelfId: unkno
  * withdrawn can't be shelved. The genre check is the same as for one copy.
  */
 export function shelveBook(db: DB, staffId: number, editionId: number, shelfId: unknown, codes?: unknown) {
-  const all = db.prepare(`SELECT copy_code FROM copies WHERE edition_id = ? AND status <> 'withdrawn' ORDER BY id`).pluck().all(editionId) as string[];
+  const all = db.prepare(`SELECT copy_code FROM copies WHERE edition_id = ? AND status <> 'withdrawn' ORDER BY length(copy_code), copy_code`).pluck().all(editionId) as string[];
   if (!all.length) throw badRequest('This book has no copies to put on a shelf yet.', 'Use “Add copies” and choose the shelf there.');
   const wanted = Array.isArray(codes) && codes.length ? [...new Set(codes.map(c => String(c).trim().toUpperCase()))] : all;
   const stray = wanted.filter(c => !all.includes(c));

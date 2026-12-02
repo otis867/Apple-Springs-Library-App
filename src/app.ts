@@ -49,7 +49,7 @@ const messagingStatus = messaging.messagingStatus;
 
 const COOKIE = 'asl_session';
 const PUBLIC_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
-export const APP_VERSION = '0.36.0';
+export const APP_VERSION = '0.36.1';
 
 declare global { namespace Express { interface Request { user?: auth.StaffUser; token?: string } } }
 
@@ -560,7 +560,7 @@ export function createApp(db: DB, opts: { clock?: () => Date; onRestart?: () => 
   app.post('/api/editions', needs('catalog.edit'), wrap(req => ({ id: catalog.createEdition(db, req.user!.id, req.body ?? {}) })));
   app.put('/api/editions/:id', needs('catalog.edit'), wrap(req => { catalog.updateEdition(db, req.user!.id, num(req.params.id), req.body?.version, req.body ?? {}, { fromLookup: !!req.body?.from_lookup }); return { ok: true }; }));
   app.post('/api/quick-add', needs('catalog.edit', 'copies.manage'), wrap(async req => quickAdd(db, req.user!, req.body ?? {})));
-  app.post('/api/quick-add/undo', needs('catalog.edit', 'copies.manage'), wrap(req => undoQuickAdd(db, req.user!, String(req.body?.copy_code ?? ''))));
+  app.post('/api/quick-add/undo', needs('catalog.edit', 'copies.manage'), wrap(req => undoQuickAdd(db, req.user!, String(req.body?.copy_code ?? ''), Number(req.body?.copy_id) || null)));
   app.post('/api/editions/:id/feature', needs('catalog.edit'), wrap(req => {
     const id = num(req.params.id), on = !!req.body?.featured;
     if (!db.prepare('UPDATE editions SET featured = ? WHERE id = ?').run(on ? 1 : 0, id).changes) throw notFound('Edition');
@@ -699,7 +699,10 @@ export function createApp(db: DB, opts: { clock?: () => Date; onRestart?: () => 
   }));
   app.get('/labels', needs('copies.manage'), (req, res, next) => {
     try {
-      const codes = String(req.query.codes ?? '').split(/[\s,]+/).filter(Boolean);
+      // ids= (copies' own ids, e.g. from a Quick add session: they never change) or codes=.
+      const ids = String(req.query.ids ?? '').split(/[\s,]+/).filter(x => /^\d+$/.test(x)).map(Number);
+      const codes = ids.length ? ids.map(id => (db.prepare('SELECT copy_code FROM copies WHERE id = ?').get(id) as any)?.copy_code).filter(Boolean)
+        : String(req.query.codes ?? '').split(/[\s,]+/).filter(Boolean);
       const layout = req.query.thermal === '1' ? { thermal: true, labelWidthIn: 2, labelHeightIn: 1 } : {};
       if (req.query.symbology === 'qrcode') (layout as any).symbology = 'qrcode';
       res.type('html').send(labelSheet(db, req.user!.id, codes, { kind: req.query.kind === 'isbn' ? 'isbn' : 'copy', layout, skip: Number(req.query.skip) || 0 }));

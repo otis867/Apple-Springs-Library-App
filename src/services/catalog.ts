@@ -310,7 +310,7 @@ export function getEdition(db: DB, id: number) {
   e.series = db.prepare(`SELECT s.id, s.name, es.series_order "order", es.order_notes notes FROM edition_series es
                          JOIN series s ON s.id = es.series_id WHERE es.edition_id = ?`).all(id);
   e.copies = db.prepare(`SELECT c.*, ${shelfOf('c')} shelf, (SELECT due_date FROM loans l WHERE l.copy_id = c.id AND l.status = 'active') due_date
-                         FROM copies c WHERE edition_id = ? ORDER BY c.id`).all(id);
+                         FROM copies c WHERE edition_id = ? ORDER BY length(c.copy_code), c.copy_code`).all(id);
   e.holds = db.prepare(`SELECT h.id, h.status, h.placed_at, h.pickup_deadline, h.assigned_copy_id, b.first_name, b.last_name, b.library_id
                         FROM holds h JOIN borrowers b ON b.id = h.borrower_id
                         WHERE h.edition_id = ? AND h.status IN ('waiting','ready')
@@ -513,7 +513,7 @@ export function listCopies(db: DB, p: { q?: string; status?: string; page?: numb
     withdrawn_hidden: p.status ? 0 : (db.prepare(`SELECT COUNT(*) n ${from} WHERE c.status = 'withdrawn'`).get() as any).n as number,
     rows: db.prepare(`SELECT c.copy_code, c.status, c.condition, ${shelfOf('c')} shelf_location, c.edition_id, e.title, e.authors, f.name format,
                       (SELECT due_date FROM loans l WHERE l.copy_id = c.id AND l.status = 'active') due_date
-                      ${base} ORDER BY c.id LIMIT 50 OFFSET ?`).all(...args, (page - 1) * 50),
+                      ${base} ORDER BY length(c.copy_code), c.copy_code LIMIT 50 OFFSET ?`).all(...args, (page - 1) * 50),
   };
 }
 
@@ -590,7 +590,7 @@ export function catalogMatchesForWords(db: DB, words: string, limit = 6) {
     const titleHits = terms.filter(t => r.title.toLowerCase().includes(t)).length;
     return { ...r, score: terms.filter(t => hay.includes(t)).length / terms.length + titleHits * 0.01 };
   }).filter(r => r.score >= 0.34).sort((a, b) => b.score - a.score).slice(0, limit).map(r => {
-    const copies = db.prepare(`SELECT copy_code, status FROM copies WHERE edition_id = ? AND status <> 'withdrawn' ORDER BY id`).all(r.id) as { copy_code: string; status: string }[];
+    const copies = db.prepare(`SELECT copy_code, status FROM copies WHERE edition_id = ? AND status <> 'withdrawn' ORDER BY length(copy_code), copy_code`).all(r.id) as { copy_code: string; status: string }[];
     const out = copies.filter(c => c.status === 'checked_out');
     return { id: r.id, title: r.title, authors: r.authors, isbn: r.isbn,
       copies: copies.length, available: copies.filter(c => c.status === 'available').length, checked_out: out.length,

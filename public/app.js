@@ -1020,7 +1020,7 @@ async function quickAddView() {
   const bump = (id) => { scannedHere.set(String(id ?? ''), (scannedHere.get(String(id ?? '')) ?? 0) + 1); drawBanner(); };
 
   const updateCounter = () => clear(counter).append(h('strong', {}, `${added.length} cop${added.length === 1 ? 'y' : 'ies'} added this session`),
-    added.length ? h('a', { class: 'btn primary', href: `/labels?codes=${added.join(',')}`, target: '_blank' }, `Print labels for these ${added.length}`) : null);
+    added.length ? h('a', { class: 'btn primary', href: `/labels?ids=${added.join(',')}`, target: '_blank' }, `Print labels for these ${added.length}`) : null);
   const drawNeeds = () => clear(needsBox).append(needs.length ? h('div', { class: 'card' }, h('h2', { style: 'margin-top:0' }, `Needs details (${needs.length})`),
     h('p', { class: 'small muted' }, 'These were not saved because no details were found (or the internet was down). Fill them in by hand, or try again later.'),
     table([{ key: 'isbn', label: 'ISBN' }, { key: 'reason', label: 'Why' },
@@ -1031,9 +1031,9 @@ async function quickAddView() {
   const handle = (raw, picture) => { chain = chain.then(() => processScan(raw, picture)); };
   const where = (id) => id ? ` · on ${shelfName(id)}` : '';
   const showAdded = (r, here, replace) => {
-    added.push(r.copy_code); updateCounter(); bump(here);
+    added.push(r.copy_id); updateCounter(); bump(here);
     const undo = h('button', { onclick: async () => {
-      try { const u = await post('/api/quick-add/undo', { copy_code: r.copy_code }); added.splice(added.indexOf(r.copy_code), 1); updateCounter();
+      try { const u = await post('/api/quick-add/undo', { copy_code: r.copy_code, copy_id: r.copy_id }); added.splice(added.indexOf(r.copy_id), 1); updateCounter();
             scannedHere.set(here, Math.max(0, (scannedHere.get(here) ?? 1) - 1)); drawBanner();
             replace(alertBox('info', `Undone: “${r.title}” — ${u.erased ? (u.edition_removed ? 'the book and its copy were removed' : `copy ${r.copy_code} was removed`) : `copy ${r.copy_code} was withdrawn`}.`)); }
       catch (e) { alert(`${e.message} ${e.action ?? ''}`); }

@@ -17,7 +17,7 @@ import { shelfOf, shelfIdOrNull, shelfWarning, bookPlacement, type ShelfWarning 
 import type { StaffUser } from './auth.js';
 
 export type QuickAddResult =
-  | { status: 'copy_added' | 'created'; edition_id: number; title: string; authors: string | null; copy_code: string; details?: number; first_copy?: boolean; shelf_warning?: ShelfWarning | null; placement?: Placement }
+  | { status: 'copy_added' | 'created'; edition_id: number; title: string; authors: string | null; copy_code: string; copy_id: number; details?: number; first_copy?: boolean; shelf_warning?: ShelfWarning | null; placement?: Placement }
   | { status: 'needs_details'; isbn: string; reason: string; store_code?: string }
   | { status: 'needs_isbn'; store_code: string; reason: string }
   | { status: 'needs_review'; isbn: string; reason: string; candidates: { id: number; title: string }[] }
@@ -30,10 +30,10 @@ type Input = { isbn: string; store_code?: string | null; shelf_id?: number | str
 /** A book already in the library: add a copy only when staff said it's another copy; otherwise list its copies. */
 function existingBook(db: DB, staff: StaffUser, editionId: number, input: Input): QuickAddResult {
   const e = db.prepare('SELECT id, title, authors FROM editions WHERE id = ?').get(editionId) as any;
-  const copies = db.prepare(`SELECT c.copy_code, c.status, c.shelf_id, ${shelfOf('c')} shelf FROM copies c WHERE c.edition_id = ? AND c.status <> 'withdrawn' ORDER BY c.id`).all(e.id) as any[];
+  const copies = db.prepare(`SELECT c.copy_code, c.status, c.shelf_id, ${shelfOf('c')} shelf FROM copies c WHERE c.edition_id = ? AND c.status <> 'withdrawn' ORDER BY length(c.copy_code), c.copy_code`).all(e.id) as any[];
   if (copies.length && !input.add_copy) return { status: 'already_have', edition_id: e.id, title: e.title, authors: e.authors, copies, placement: bookPlacement(db, e.id) };
   const [code] = addCopies(db, staff.id, e.id, 1, { shelf_id: input.shelf_id, shelf_location: input.shelf_location, replacement_cost: input.replacement_cost ?? null });
-  return { status: 'copy_added', edition_id: e.id, title: e.title, authors: e.authors, copy_code: code, first_copy: !copies.length,
+  return { status: 'copy_added', edition_id: e.id, title: e.title, authors: e.authors, copy_code: code, copy_id: copyIdOf(db, code), first_copy: !copies.length,
     shelf_warning: shelfWarning(db, e.id, shelfIdOrNull(db, input.shelf_id)), placement: bookPlacement(db, e.id) };
 }
 
@@ -75,9 +75,12 @@ export async function quickAdd(db: DB, staff: StaffUser, input: Input, opts: { a
     const p = (async () => { for (const url of coverUrls) { try { return await fetchCover(db, id, url); } catch { /* try the next */ } } return null; })();
     if (opts.awaitCover) await p;
   }
-  return { status: 'created', edition_id: id, title: fields.title!, authors: fields.authors ?? null, copy_code: code, details: Object.keys(fields).length,
+  return { status: 'created', edition_id: id, title: fields.title!, authors: fields.authors ?? null, copy_code: code, copy_id: copyIdOf(db, code), details: Object.keys(fields).length,
     shelf_warning: shelfWarning(db, id, shelfIdOrNull(db, input.shelf_id)), placement: bookPlacement(db, id) };
 }
+
+/** The database id of a copy (it never changes, even when its number is put in order). */
+const copyIdOf = (db: DB, code: string) => (db.prepare('SELECT id FROM copies WHERE copy_code = ?').get(code) as { id: number }).id;
 
 /** Undo a quick add: the copy is withdrawn (IDs are never reused); an edition left with no copies is archived. */
 /**
@@ -85,9 +88,12 @@ export async function quickAdd(db: DB, staff: StaffUser, input: Input, opts: { a
  * added and that has nothing else (no other copies, never used) is erased with it. A copy that has been used since
  * (borrowed, held, counted, charged) is only withdrawn, so its history stays right.
  */
-export function undoQuickAdd(db: DB, staff: StaffUser, copyCode: string) {
-  const c = db.prepare('SELECT id, edition_id, created_at FROM copies WHERE copy_code = ?').get(copyCode) as any;
+export function undoQuickAdd(db: DB, staff: StaffUser, copyCode: string, copyId?: number | null) {
+  // By the copy's own id when given (its number may have been put in order since it was scanned).
+  const c = (copyId ? db.prepare('SELECT id, edition_id, created_at, copy_code FROM copies WHERE id = ?').get(copyId)
+    : db.prepare('SELECT id, edition_id, created_at, copy_code FROM copies WHERE copy_code = ?').get(copyCode)) as any;
   if (!c) throw new AppError(404, 'not_found', 'Copy not found.');
+  copyCode = c.copy_code;
   if (db.prepare('SELECT 1 FROM loans WHERE copy_id = ?').get(c.id)) throw new AppError(409, 'has_history', 'This copy has already been borrowed, so it can’t be undone. Withdraw it from its page instead.');
   const used = ['SELECT 1 FROM holds WHERE assigned_copy_id = ?', 'SELECT 1 FROM inventory_scans WHERE copy_id = ?', 'SELECT 1 FROM inventory_discrepancies WHERE copy_id = ?',
     'SELECT 1 FROM ledger_entries WHERE copy_id = ?', 'SELECT 1 FROM condition_reports WHERE copy_id = ?'].some(sql => db.prepare(sql).get(c.id));
