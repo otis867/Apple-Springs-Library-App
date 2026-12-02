@@ -543,3 +543,33 @@ export function catalogMatchesForWords(db: DB, words: string, limit = 6) {
       return_code: r.isbn ?? (out.length === 1 ? out[0].copy_code : null) };
   });
 }
+
+/**
+ * Why copy numbers run higher than the number of copies: numbers are never reused, so a copy that's gone leaves its
+ * number unused. Lists each unused number with the reason found in the audit log (Undo in Quick add, a deleted book,
+ * Erase all books), plus how many copies are withdrawn (kept on record, hidden from the normal list).
+ */
+export function copyNumberGaps(db: DB, limit = 200) {
+  const prefix = getSetting(db, 'copy_id_prefix', 'AS');
+  const highest = ((db.prepare(`SELECT next_value FROM id_sequences WHERE name = 'copy'`).get() as { next_value: number }).next_value) - 1;
+  const used = new Set<number>();
+  for (const { copy_code } of db.prepare('SELECT copy_code FROM copies').all() as { copy_code: string }[]) {
+    const m = /^[A-Za-z]*0*(\d+)$/.exec(copy_code); if (m) used.add(Number(m[1]));
+  }
+  const missing: number[] = [];
+  for (let n = 1; n <= highest; n++) if (!used.has(n)) missing.push(n);
+  const undo = db.prepare(`SELECT e.occurred_at, a.display_name staff FROM audit_events e LEFT JOIN staff_accounts a ON a.id = e.staff_id
+                           WHERE e.action = 'quickadd.undone' AND e.entity_id = ? COLLATE NOCASE ORDER BY e.id DESC LIMIT 1`);
+  const added = db.prepare(`SELECT e.occurred_at FROM audit_events e WHERE e.action = 'copies.added' AND e.details LIKE ? ORDER BY e.id DESC LIMIT 1`);
+  const rows = missing.slice(0, limit).map(n => {
+    const code = formatCopyCode(prefix, n);
+    const u = undo.get(code) as { occurred_at: string; staff: string | null } | undefined;
+    if (u) return { copy_code: code, reason: 'Undo in Quick add (a scan by mistake)', when: u.occurred_at, staff: u.staff };
+    const a = added.get(`%"${code}"%`) as { occurred_at: string } | undefined;
+    if (a) return { copy_code: code, reason: 'Removed — its book was deleted or erased', when: null, staff: null };
+    return { copy_code: code, reason: 'Not in use (no record of why)', when: null, staff: null };
+  });
+  const withdrawn = (db.prepare(`SELECT COUNT(*) n FROM copies WHERE status = 'withdrawn'`).get() as { n: number }).n;
+  const inLibrary = (db.prepare(`SELECT COUNT(*) n FROM copies WHERE status <> 'withdrawn'`).get() as { n: number }).n;
+  return { highest: highest > 0 ? formatCopyCode(prefix, highest) : null, numbers_used: highest, in_library: inLibrary, withdrawn, unused: missing.length, rows };
+}

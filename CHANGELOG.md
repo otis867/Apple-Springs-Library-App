@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.35.5 — Why copy numbers run ahead of the count
+- **All copies** explains it when the highest copy number (e.g. AS0101) is more than the number of copies (e.g. 99):
+  how many numbers were given out, how many copies are in the library, how many are withdrawn, and each unused
+  number with why — **Undo in Quick add**, a deleted or erased book — with when and by whom. Numbers are never reused,
+  so an old label can never point at the wrong book.
+
 ## 0.35.4 — Reads the printed ISBN; ignores the small barcode
 - **The camera only uses the big barcodes.** The small add-on barcode to the right of a store barcode is ignored, so
   it can't throw scans off any more.
