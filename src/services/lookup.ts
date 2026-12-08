@@ -26,7 +26,7 @@ const OL = () => (process.env.OPENLIBRARY_BASE || 'https://openlibrary.org').rep
 const OL_COVERS = () => (process.env.OPENLIBRARY_COVERS_BASE || 'https://covers.openlibrary.org').replace(/\/$/, '');
 const GB = () => (process.env.GOOGLE_BOOKS_BASE || 'https://www.googleapis.com').replace(/\/$/, '');
 const APPLE = () => (process.env.APPLE_BOOKS_BASE || 'https://itunes.apple.com').replace(/\/$/, '');
-const UA = { 'User-Agent': 'AppleSpringsISDLibrary/1.0 (school library catalog)' };
+export const UA = { 'User-Agent': 'AppleSpringsISDLibrary/1.0 (school library catalog)' };
 
 export interface Proposal {
   title?: string; subtitle?: string; authors?: string; publisher?: string; pub_year?: number; pages?: number;
@@ -126,31 +126,106 @@ export function appleCover(url: unknown): string | undefined {
   return url.replace(/\/\d+x\d+(bb)?\.(jpg|png)$/, '/1000x1000bb.jpg');
 }
 
-async function getJson(fetchImpl: typeof fetch, url: string): Promise<any | null> {
-  const res = await fetchImpl(url, { signal: AbortSignal.timeout(8000), headers: UA, redirect: 'follow' });
-  if (res.status === 404) return null;
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.json();
+/** A book service answered, but with an error (so the internet itself is working). */
+export class ServiceHttpError extends Error { constructor(public status: number) { super(`HTTP ${status}`); } }
+/** Worth trying again: no answer at all, a timeout, or the service's own trouble (5xx) — not “not found” or “too many requests”. */
+const retryable = (e: unknown) => !(e instanceof ServiceHttpError) || e.status >= 500;
+
+/**
+ * A service that said “too many requests” (HTTP 429 — Google Books limits free use) is left alone for a while
+ * instead of failing every search.
+ */
+const busyUntil = new Map<string, number>();
+export const serviceBusy = (service: string) => (busyUntil.get(service) ?? 0) > Date.now();
+/** The last outcomes per book service (for the network check): when, worked or not, how long, what went wrong. */
+export type ServiceOutcome = { at: string; service: string; ok: boolean; ms: number; error?: string };
+const recent: ServiceOutcome[] = [];
+export const recentServiceOutcomes = () => [...recent];
+/** For tests: forget busy services and past outcomes. */
+export const resetServiceState = () => { busyUntil.clear(); recent.length = 0; };
+export function describeFetchError(e: unknown): string {
+  if (e instanceof ServiceHttpError) return e.status === 429 ? 'too many requests (busy)' : `answered with error ${e.status}`;
+  const name = (e as any)?.name, code = (e as any)?.cause?.code ?? (e as any)?.code;
+  if (name === 'TimeoutError' || name === 'AbortError') return 'no answer in time';
+  if (code === 'ENOTFOUND' || code === 'EAI_AGAIN') return 'name not found (DNS) — no internet?';
+  if (code === 'ECONNREFUSED' || code === 'ECONNRESET' || code === 'ETIMEDOUT' || code === 'ENETUNREACH' || code === 'EHOSTUNREACH') return `connection failed (${code})`;
+  if (/certificate|CERT|SSL|TLS/i.test(String(code ?? (e as any)?.cause?.message ?? (e as any)?.message))) return 'secure connection blocked (a school web filter?)';
+  return String((e as any)?.cause?.message ?? (e as any)?.message ?? 'network error').slice(0, 120);
 }
+
+/**
+ * Start a request; if it hasn't answered after `after` ms (or failed in a way worth retrying), start a second one, and
+ * take whichever answers first. Open Library is often slow (2–15 s) or drops a request now and then.
+ */
+function hedged<T>(fn: () => Promise<T>, after: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    let settled = false, running = 0, second = false;
+    const startSecond = () => { if (second || settled) return; second = true; run(); };
+    const timer = setTimeout(startSecond, after); timer.unref?.();
+    const run = () => {
+      running++;
+      fn().then(v => { if (!settled) { settled = true; clearTimeout(timer); resolve(v); } }, e => {
+        running--;
+        if (settled) return;
+        if (!second && retryable(e)) startSecond();
+        else if (running === 0) { settled = true; clearTimeout(timer); reject(e); }
+      });
+    };
+    run();
+  });
+}
+
+async function getJson(fetchImpl: typeof fetch, url: string, o: { service?: string; timeoutMs?: number; hedgeMs?: number } = {}): Promise<any | null> {
+  const once = async () => {
+    const res = await fetchImpl(url, { signal: AbortSignal.timeout(o.timeoutMs ?? 8000), headers: UA, redirect: 'follow' });
+    if (res.status === 404) return null;
+    if (!res.ok) throw new ServiceHttpError(res.status);
+    return res.json();
+  };
+  const t0 = Date.now();
+  try {
+    const v = o.hedgeMs ? await hedged(once, o.hedgeMs) : await once();
+    if (o.service) noteOutcome(o.service, true, Date.now() - t0);
+    return v;
+  } catch (e) {
+    if (o.service) {
+      noteOutcome(o.service, false, Date.now() - t0, describeFetchError(e));
+      if (e instanceof ServiceHttpError && e.status === 429) busyUntil.set(o.service, Date.now() + 10 * 60_000);
+    }
+    throw e;
+  }
+}
+function noteOutcome(service: string, ok: boolean, ms: number, error?: string) {
+  recent.push({ at: new Date().toISOString(), service, ok, ms, ...(error ? { error } : {}) });
+  if (recent.length > 60) recent.shift();
+}
+// Open Library: up to 15 s per try, a second try after 5 s. Google Books and Apple Books answer quickly or not at all.
+const OL_OPTS = { service: 'Open Library', timeoutMs: 15_000, hedgeMs: 5_000 };
+const GB_OPTS = { service: 'Google Books' };
+const AP_OPTS = { service: 'Apple Books' };
+export const SERVICE_BASES = () => ({ openLibrary: OL(), covers: OL_COVERS(), google: GB(), apple: APPLE() });
 
 export async function lookupIsbn(db: DB, rawIsbn: string, fetchImpl: typeof fetch = fetch): Promise<LookupResult> {
   if (getSetting(db, 'metadata_lookup_enabled', 'true') !== 'true') return { error: 'ISBN lookup is turned off in Settings. Enter details manually.' };
   const isbn = normalizeIsbn(rawIsbn);
   if (!isbn) return { error: 'Enter an ISBN first.' };
-  const useGoogle = getSetting(db, 'metadata_googlebooks', 'true') === 'true';
+  const useGoogle = getSetting(db, 'metadata_googlebooks', 'true') === 'true' && !serviceBusy('Google Books');
   const useApple = getSetting(db, 'metadata_applebooks', 'true') === 'true';
   const settle = <T>(p: Promise<T>) => p.then(v => ({ ok: true as const, v }), e => ({ ok: false as const, e }));
   const gbKey = process.env.GOOGLE_BOOKS_API_KEY ? `&key=${encodeURIComponent(process.env.GOOGLE_BOOKS_API_KEY)}` : '';
   const none = Promise.resolve({ ok: true as const, v: null });
   const [dataR, edR, gbR, apR] = await Promise.all([
-    settle(getJson(fetchImpl, `${OL()}/api/books?bibkeys=ISBN:${isbn}&format=json&jscmd=data`)),
-    settle(getJson(fetchImpl, `${OL()}/isbn/${isbn}.json`)),
-    useGoogle ? settle(getJson(fetchImpl, `${GB()}/books/v1/volumes?q=isbn:${isbn}${gbKey}`)) : none,
-    useApple ? settle(getJson(fetchImpl, `${APPLE()}/lookup?isbn=${isbn}&country=US`)) : none,
+    settle(getJson(fetchImpl, `${OL()}/api/books?bibkeys=ISBN:${isbn}&format=json&jscmd=data`, OL_OPTS)),
+    settle(getJson(fetchImpl, `${OL()}/isbn/${isbn}.json`, OL_OPTS)),
+    useGoogle ? settle(getJson(fetchImpl, `${GB()}/books/v1/volumes?q=isbn:${isbn}${gbKey}`, GB_OPTS)) : none,
+    useApple ? settle(getJson(fetchImpl, `${APPLE()}/lookup?isbn=${isbn}&country=US`, AP_OPTS)) : none,
   ]);
   if (!dataR.ok && !edR.ok && (!useGoogle || !gbR.ok) && (!useApple || !apR.ok)) {          // every source we asked was unreachable
     lastStatus = { ok: false, at: new Date().toISOString(), error: String((dataR as any).e?.message ?? 'network') };
-    return { error: 'Could not reach the ISBN lookup services (the network may be offline). You can save the book now and retry the lookup later.' };
+    const answered = [dataR, edR, gbR, apR].some((r: any) => r.e instanceof ServiceHttpError);
+    return { error: answered
+      ? 'The online book services are busy or slow right now (the internet is working). You can save the book now and retry the lookup later.'
+      : 'Could not reach the ISBN lookup services (the network may be offline). You can save the book now and retry the lookup later.' };
   }
   lastStatus = { ok: true, at: new Date().toISOString() };
   const d = dataR.ok ? dataR.v?.[`ISBN:${isbn}`] ?? null : null;
@@ -165,8 +240,8 @@ export async function lookupIsbn(db: DB, rawIsbn: string, fetchImpl: typeof fetc
   // (longer description, bigger cover links, more specific categories).
   const workKey = ed?.works?.[0]?.key;
   const [work, gbFull] = await Promise.all([
-    typeof workKey === 'string' && /^\/works\/OL\d+W$/.test(workKey) ? getJson(fetchImpl, `${OL()}${workKey}.json`).catch(() => null) : null,
-    gbItem?.id && /^[\w-]{4,40}$/.test(gbItem.id) ? getJson(fetchImpl, `${GB()}/books/v1/volumes/${gbItem.id}${gbKey ? '?' + gbKey.slice(1) : ''}`).catch(() => null) : null,
+    typeof workKey === 'string' && /^\/works\/OL\d+W$/.test(workKey) ? getJson(fetchImpl, `${OL()}${workKey}.json`, OL_OPTS).catch(() => null) : null,
+    gbItem?.id && /^[\w-]{4,40}$/.test(gbItem.id) ? getJson(fetchImpl, `${GB()}/books/v1/volumes/${gbItem.id}${gbKey ? '?' + gbKey.slice(1) : ''}`, GB_OPTS).catch(() => null) : null,
   ]);
   const gb = gbItem ? { ...gbItem.volumeInfo, ...(gbFull?.volumeInfo ?? {}), categories: [...new Set([...(gbFull?.volumeInfo?.categories ?? []), ...(gbItem.volumeInfo?.categories ?? [])])] } : null;
   if (!d && !ed && !gb && !ap) return { found: false, proposal: {}, sources: {} };
@@ -323,7 +398,7 @@ export interface FoundBook { title: string; authors: string | null; year: number
 export type BookLanguage = 'en' | 'es' | 'all';
 export const bookLanguage = (v: unknown): BookLanguage => v === 'es' || v === 'all' ? v : 'en';
 
-export async function searchBooksOnlineMulti(db: DB, queries: string[], fetchImpl: typeof fetch = fetch, lang: BookLanguage = 'en'): Promise<{ books: FoundBook[]; error?: string }> {
+export async function searchBooksOnlineMulti(db: DB, queries: string[], fetchImpl: typeof fetch = fetch, lang: BookLanguage = 'en'): Promise<{ books: FoundBook[]; error?: string; notice?: string }> {
   const qs = [...new Set(queries.map(q => q.trim()).filter(q => q.length >= 3))].slice(0, 3);
   if (qs.length <= 1) return searchBooksOnline(db, qs[0] ?? '', fetchImpl, { lang });
   const results = await Promise.all(qs.map((q, i) => searchBooksOnline(db, q, fetchImpl, { google: i === 0, lang })));
@@ -336,7 +411,7 @@ export async function searchBooksOnlineMulti(db: DB, queries: string[], fetchImp
     tally.set(k, t);
   }));
   const books = [...tally.values()].sort((a, b) => b.s - a.s).map(t => t.b).slice(0, 8);
-  return { books, error: books.length ? undefined : results.find(r => r.error)?.error };
+  return { books, error: books.length ? undefined : results.find(r => r.error)?.error, notice: results.find(r => r.notice)?.notice };
 }
 
 // Language of the editions offered: English by default (the school's books are mostly English), Spanish, or any.
@@ -345,23 +420,36 @@ const GB_LANG: Record<BookLanguage, string | null> = { en: 'en', es: 'es', all: 
 /** ISBNs from English-language publishers start 978-0 / 978-1 (ISBN-10: 0 / 1). */
 const englishIsbn = (isbn: string | null) => !!isbn && /^(97[89][01]|[01])/.test(isbn);
 
-export async function searchBooksOnline(db: DB, words: string, fetchImpl: typeof fetch = fetch, opts: { google?: boolean; lang?: BookLanguage } = {}): Promise<{ books: FoundBook[]; error?: string }> {
+export async function searchBooksOnline(db: DB, words: string, fetchImpl: typeof fetch = fetch, opts: { google?: boolean; lang?: BookLanguage } = {}): Promise<{ books: FoundBook[]; error?: string; notice?: string }> {
   const lang = opts.lang ?? 'en';
   if (getSetting(db, 'metadata_lookup_enabled', 'true') !== 'true') return { books: [], error: 'Book lookup is turned off in Settings.' };
   const q = words.replace(/\s+/g, ' ').trim().slice(0, 200);
   if (q.length < 3) return { books: [] };
-  const useGoogle = opts.google !== false && getSetting(db, 'metadata_googlebooks', 'true') === 'true';
+  // Google Books is skipped for a while after it says “too many requests”.
+  const useGoogle = opts.google !== false && getSetting(db, 'metadata_googlebooks', 'true') === 'true' && !serviceBusy('Google Books');
+  // Apple Books (fast and reliable, but without ISBNs) backs up the others; it has no Spanish filter.
+  const useApple = opts.google !== false && lang !== 'es' && getSetting(db, 'metadata_applebooks', 'true') === 'true';
   const gbKey = process.env.GOOGLE_BOOKS_API_KEY ? `&key=${encodeURIComponent(process.env.GOOGLE_BOOKS_API_KEY)}` : '';
-  const settle = <T>(p: Promise<T>) => p.then(v => ({ ok: true as const, v }), () => ({ ok: false as const, v: null }));
-  const [ol, gb] = await Promise.all([
+  const settle = <T>(p: Promise<T>) => p.then(v => ({ ok: true as const, v, e: null }), (e: unknown) => ({ ok: false as const, v: null, e }));
+  const skipped = Promise.resolve({ ok: true as const, v: null, e: null });
+  const [ol, gb, ap] = await Promise.all([
     // With a language, Open Library answers with the edition in that language (its own title, ISBN and cover).
     // (Open Library only matches editions when “language:eng” is sent as is, not with the colon encoded.)
     settle(getJson(fetchImpl, `${OL()}/search.json?q=${encodeURIComponent(q).replace(/%20/g, '+')}${OL_LANG[lang] ? `+language:${OL_LANG[lang]}` : ''}&limit=8`
       // (…and only includes the matching edition when the work's “key” is asked for too.)
-      + `&fields=key,title,author_name,first_publish_year,isbn,cover_i,publisher,language${OL_LANG[lang] ? ',editions,editions.key,editions.title,editions.isbn,editions.language,editions.cover_i,editions.publisher,editions.publish_date' : ''}`)),
-    useGoogle ? settle(getJson(fetchImpl, `${GB()}/books/v1/volumes?q=${encodeURIComponent(q)}&maxResults=8&printType=books${GB_LANG[lang] ? `&langRestrict=${GB_LANG[lang]}` : ''}${gbKey}`)) : Promise.resolve({ ok: true as const, v: null }),
+      + `&fields=key,title,author_name,first_publish_year,isbn,cover_i,publisher,language${OL_LANG[lang] ? ',editions,editions.key,editions.title,editions.isbn,editions.language,editions.cover_i,editions.publisher,editions.publish_date' : ''}`, OL_OPTS)),
+    useGoogle ? settle(getJson(fetchImpl, `${GB()}/books/v1/volumes?q=${encodeURIComponent(q)}&maxResults=8&printType=books${GB_LANG[lang] ? `&langRestrict=${GB_LANG[lang]}` : ''}${gbKey}`, GB_OPTS)) : skipped,
+    useApple ? settle(getJson(fetchImpl, `${APPLE()}/search?term=${encodeURIComponent(q)}&media=ebook&entity=ebook&limit=8&country=US`, AP_OPTS)) : skipped,
   ]);
-  if (!ol.ok && (!useGoogle || !gb.ok)) return { books: [], error: 'Could not reach the book search services (the network may be offline). Your own catalog was still searched.' };
+  const asked = [ol, ...(useGoogle ? [gb] : []), ...(useApple ? [ap] : [])];
+  if (asked.every(r => !r.ok)) {
+    // Did any service answer at all (even with “busy”)? Then the internet works and the services are the trouble.
+    const answered = asked.some(r => r.e instanceof ServiceHttpError);
+    return { books: [], error: answered
+      ? 'The online book services are busy or slow right now — your internet connection is working. Try again in a minute, or scan the book’s barcode instead. Your own catalog was still searched.'
+      : 'The library computer couldn’t reach the online book services — its internet connection may be down. Your own catalog was still searched. (Network check, under Administration, shows what’s wrong.)' };
+  }
+  const notice = !ol.ok ? 'Open Library didn’t answer in time, so these results may be incomplete — search again for more.' : undefined;
   const pickIsbn = (list: unknown): string | null => {
     const all = (Array.isArray(list) ? list : []).map(String).filter(s => /^(97[89]\d{10}|\d{9}[\dX])$/.test(s));
     return all.find(s => /^978/.test(s)) ?? all[0] ?? null;
@@ -398,6 +486,12 @@ export async function searchBooksOnline(db: DB, words: string, fetchImpl: typeof
     books.push({ title: [v.title, v.subtitle].filter(Boolean).join(': ').slice(0, 300), authors: v.authors?.slice(0, 3).join('; ') ?? null,
       year: year(v.publishedDate) ?? null, isbn, publisher: v.publisher ?? null, cover_url: isbn ? `${OL_COVERS()}/b/isbn/${isbn}-M.jpg?default=false` : null, source: 'Google Books' });
   }
+  for (const r of (ap.v?.results ?? []) as any[]) {
+    if (!r?.trackName) continue;
+    // Apple Books doesn't list ISBNs: the title, author, year and cover help fill in the book by hand.
+    books.push({ title: String(r.trackName).slice(0, 300), authors: r.artistName ? String(r.artistName).slice(0, 200) : null, year: year(r.releaseDate) ?? null,
+      isbn: null, publisher: null, cover_url: typeof r.artworkUrl100 === 'string' && /^https:\/\/is\d-ssl\.mzstatic\.com\//.test(r.artworkUrl100) ? r.artworkUrl100.replace(/\/\d+x\d+(bb)?\.(jpg|png)$/, '/200x200bb.jpg') : null, source: 'Apple Books' });
+  }
   // One entry per title + first author (Open Library first), books with an ISBN preferred.
   const seen = new Map<string, FoundBook>();
   for (const b of books) {
@@ -406,5 +500,5 @@ export async function searchBooksOnline(db: DB, words: string, fetchImpl: typeof
     const prev = seen.get(key);
     if (!prev || (!prev.isbn && b.isbn)) seen.set(key, prev && !b.cover_url ? { ...b, cover_url: prev.cover_url } : b);
   }
-  return { books: [...seen.values()].slice(0, 8) };
+  return { books: [...seen.values()].slice(0, 8), ...(notice ? { notice } : {}) };
 }

@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.37.0 — Title search that copes with slow book services, and a Network check
+- **Why title searches failed:** the online book services, not the school network. Open Library often takes 2–15
+  seconds to answer and sometimes drops a request; the app gave up after 8 seconds. Google Books answers "too many
+  requests" when it's used without an API key.
+- **Title search waits longer and tries twice:** up to 15 seconds for Open Library, with a second try after 5 seconds
+  (or right away if the first is dropped) — whichever answers first is used.
+- **Apple Books is a third source** for English and all-language searches: fast and reliable, so the title, author, year
+  and cover can still be filled in when Open Library is down (it lists no ISBN).
+- **Google Books is skipped for 10 minutes** after it says "too many requests", instead of being asked every time.
+- **Honest messages:** "The online book services are busy or slow right now — your internet connection is working" when
+  a service answered, and "couldn't reach the online book services" only when nothing did. If Open Library didn't answer
+  but others did, the results say they may be incomplete. A slow search says "Still searching…" after 5 seconds, and a
+  newer search can't be replaced by an older, slower answer.
+- **New: Administration → Network check** (also linked from System status and from a failed search): tests this device →
+  library computer, internet names (DNS), and each book service, showing Working / Slow / Busy / Can't reach with plain
+  advice (such as which sites to ask IT to allow), plus the last book-service requests and how long they took.
+
 ## 0.36.1 — Copies listed in number order
 - **Copies are listed by number** — AS0001, AS0002, AS0003 … — on All copies, a book's page, shelves and Quick add
   (before, they were listed in the order they were added, so a copy moved into a gap showed up at the end).

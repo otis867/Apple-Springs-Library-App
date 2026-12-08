@@ -15,7 +15,7 @@ const NAV = [
   ['Office', [['#/reports', 'Reports', 'reports.view'], ['#/charts', 'Charts', 'reports.view'], ['#/reminders', 'Overdue reminders', 'reports.view'], ['#/finance', 'Approvals', 'finance.approve'], ['#/reviews', 'Student reviews', 'reviews.moderate'], ['#/year-end', 'End of year', 'borrowers.archive'],
     ['#/import', 'Import', 'borrowers.import', 'catalog.edit']]],
   ['Administration', [['#/admin', 'Settings', 'settings.manage'], ['#/accounts', 'Staff & roles', 'accounts.manage'], ['#/connect', 'Connect a phone', 'settings.manage'], ['#/chromebooks', 'Connect student Chromebooks', 'settings.manage'], ['#/backups', 'Backups', 'backup.manage'],
-    ['#/sync', 'Sync conflicts', 'sync.resolve'], ['#/audit', 'Audit log', 'audit.view'], ['#/status', 'System status', 'dashboard.view']]],
+    ['#/sync', 'Sync conflicts', 'sync.resolve'], ['#/audit', 'Audit log', 'audit.view'], ['#/status', 'System status', 'dashboard.view'], ['#/network', 'Network check', 'catalog.view']]],
 ];
 
 function shell(content) {
@@ -134,7 +134,7 @@ const routes = [
   [/^#\/series\/(\d+)$/, seriesView], [/^#\/inventory$/, inventoryListView], [/^#\/inventory\/(\d+)$/, inventoryView],
   [/^#\/reports$/, reportsView], [/^#\/reports\/(\w+)(\?.*)?$/, reportView], [/^#\/reminders$/, remindersView], [/^#\/finance$/, approvalsView],
   [/^#\/import$/, importView], [/^#\/admin$/, adminView], [/^#\/erase-books$/, () => page('Erase all books', eraseAllBox())], [/^#\/accounts$/, accountsView], [/^#\/backups$/, backupsView], [/^#\/connect$/, () => connectView('phone')], [/^#\/chromebooks$/, () => connectView('chromebook')], [/^#\/sync$/, syncView],
-  [/^#\/audit$/, auditView], [/^#\/year-end$/, yearEndView], [/^#\/charts$/, chartsView], [/^#\/reviews(\?.*)?$/, reviewsView], [/^#\/flags(\?.*)?$/, flagsView], [/^#\/shelves$/, shelvesView], [/^#\/status$/, statusView],
+  [/^#\/audit$/, auditView], [/^#\/year-end$/, yearEndView], [/^#\/charts$/, chartsView], [/^#\/reviews(\?.*)?$/, reviewsView], [/^#\/flags(\?.*)?$/, flagsView], [/^#\/shelves$/, shelvesView], [/^#\/status$/, statusView], [/^#\/network$/, networkView],
 ];
 let navigated = false;
 let pagesVisited = 0;      // pages opened in this window: “← Back” returns to the last one when there is one
@@ -813,13 +813,21 @@ function chooseBook(first, online, { typed = false } = {}) {
       clear(list).append(
         r.message ? alertBox('warn', r.message) : null,
         r.catalog.length ? [h('h3', {}, 'In your library'), ...r.catalog.map(b => item(b, 'catalog'))] : (r.query ? h('p', { class: 'muted' }, 'Not found in your library.') : null),
-        online ? [h('h3', {}, 'Found online'), langTabs, r.online.error ? alertBox('warn', r.online.error) : null,
+        online ? [h('h3', {}, 'Found online'), langTabs, r.online.error ? alertBox('warn', h('span', {}, r.online.error, ' ', h('a', { href: '#/network', onclick: () => finish(null) }, 'Run a network check'))) : null,
+          r.online.notice ? h('p', { class: 'small muted' }, r.online.notice) : null,
           ...(r.online.books.length ? r.online.books.map(b => item(b, 'online')) : r.query && !r.online.error ? [h('p', { class: 'muted' }, lang === 'all' ? 'Nothing found online. Try fewer or different words — just the title often works best.'
             : `No ${lang === 'en' ? 'English' : 'Spanish'} editions found online. Try fewer words, or the ${lang === 'en' ? 'Spanish or All languages' : 'English or All languages'} tab.`)] : [])] : null);
     };
+    // Only the newest search is shown (an older, slower answer can't replace it); a slow search says so.
+    let seq = 0;
     const again = async () => {
-      clear(list).append(h('p', {}, 'Searching…'));
-      try { draw(await post('/api/identify-book', { query: words.value, online, lang })); } catch (e) { clear(list).append(errorBox(e)); }
+      const mine = ++seq;
+      const status = h('p', { role: 'status' }, 'Searching…');
+      clear(list).append(status);
+      const slow = online ? setTimeout(() => { if (mine === seq) status.textContent = 'Still searching — the online book services can be slow. Please wait…'; }, 5000) : null;
+      try { const r = await post('/api/identify-book', { query: words.value, online, lang }); if (mine === seq) draw(r); }
+      catch (e) { if (mine === seq) clear(list).append(errorBox(e)); }
+      finally { clearTimeout(slow); }
     };
     words.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); again(); } });
     dlg.append(h('h2', { id: 'cb-t' }, typed ? 'Search by title' : 'Which book is it?'),
@@ -2519,6 +2527,47 @@ async function auditView() {
       { key: 'entity_type', label: 'Record', render: r => [r.entity_type, r.entity_id].filter(Boolean).join(' ') }, { key: 'details', label: 'Details', render: r => r.details ?? '' }, { key: 'ip_address', label: 'Computer' }], rows));
 }
 
+/** Network check: tests this device → library computer, and the library computer → internet → each book service. */
+async function networkView() {
+  const out = h('div', { 'aria-live': 'polite' });
+  const VERDICT = { ok: ['b-ok', 'Working'], slow: ['b-warn', 'Slow'], busy: ['b-warn', 'Busy'], unreachable: ['b-err', 'Can’t reach'] };
+  const badgeFor = (v) => h('span', { class: `badge ${VERDICT[v][0]}` }, VERDICT[v][1]);
+  const run = async () => {
+    btn.disabled = true;
+    clear(out).append(h('p', {}, 'Checking… this can take up to 20 seconds when a service is slow.'));
+    // This device → library computer: three quick round trips.
+    const trips = [];
+    let reachLibrary = true;
+    for (let i = 0; i < 3; i++) {
+      const t0 = performance.now();
+      try { await get('/api/ping'); trips.push(performance.now() - t0); } catch { reachLibrary = false; break; }
+    }
+    if (!reachLibrary) { btn.disabled = false; return clear(out).append(alertBox('err', 'This device can’t reach the library computer. Check that this device is on the school network, and that the library computer is turned on and running the library app.')); }
+    const best = Math.round(Math.min(...trips));
+    let r;
+    try { r = await get('/api/network-check'); } catch (e) { btn.disabled = false; return clear(out).append(errorBox(e)); }
+    btn.disabled = false;
+    const anyBad = r.services.some(s => s.verdict === 'unreachable') || r.dns.verdict !== 'ok';
+    const anySlow = r.services.some(s => s.verdict !== 'ok');
+    clear(out).append(
+      alertBox(anyBad ? 'warn' : anySlow ? 'warn' : 'ok', r.summary),
+      ...r.advice.map(a => h('p', {}, a)),
+      h('div', { class: 'card' }, h('dl', { class: 'kv' },
+        h('dt', {}, 'This device → library computer'), h('dd', {}, best < 1000 ? badgeFor('ok') : badgeFor('slow'), ` ${best} ms`),
+        h('dt', {}, r.dns.name), h('dd', {}, badgeFor(r.dns.verdict), ' ', r.dns.detail),
+        ...r.services.flatMap(s => [h('dt', {}, s.name, h('div', { class: 'small muted' }, s.what)), h('dd', {}, badgeFor(s.verdict), ' ', s.detail)]))),
+      h('h2', {}, 'Recent book-service requests'),
+      h('p', { class: 'small muted' }, 'The last requests the library computer made while looking books up (newest first).'),
+      table([{ key: 'at', label: 'When', render: o => fmtTime(o.at) }, { key: 'service', label: 'Service' },
+        { key: 'ok', label: 'Result', render: o => o.ok ? 'worked' : (o.error ?? 'failed') }, { key: 'ms', label: 'Time', render: o => `${(o.ms / 1000).toFixed(1)} s` }], r.recent, { empty: 'No lookups since the library app started.' }),
+      h('p', { class: 'small muted' }, `Checked ${fmtTime(r.at)}.`));
+  };
+  const btn = h('button', { type: 'button', class: 'primary', onclick: run }, 'Check again');
+  run();
+  return page('Network check', h('p', {}, 'Tests whether the library computer can reach the internet and each online book service used to look books up by barcode or by title.'),
+    h('div', { class: 'row noprint' }, btn), out);
+}
+
 async function statusView() {
   const s = await get('/api/status');
   const row = (label, ok, text) => [h('dt', {}, label), h('dd', {}, ok === null ? badge('unknown') : ok ? h('span', { class: 'badge b-ok' }, 'OK') : h('span', { class: 'badge b-err' }, 'Problem'), ' ', text ?? '')];
@@ -2535,6 +2584,7 @@ async function statusView() {
     row('Google Books (extra details)', s.metadata_lookup.google === 'working' ? true : s.metadata_lookup.google ? false : null, s.metadata_lookup.google ?? 'Not used since the library started'),
     row('Messaging', s.messaging.enabled.length ? true : null, s.messaging.enabled.length ? `Sending to students’ school email; ${s.messaging.failed_unreviewed} failed` : (s.messaging.note ?? 'Configured but turned off in Settings')),
     row('HTTPS', s.https.enabled && (s.https.certificate?.days_left ?? 0) > 30, s.https.enabled ? (s.https.certificate?.valid_to ? `certificate valid until ${fmtDate(s.https.certificate.valid_to)} (${s.https.certificate.days_left} days)` : 'certificate unreadable') : s.https.note),
-    row('Google sign-in', s.google_sign_in === 'configured' ? true : null, s.google_sign_in))),
+    row('Google sign-in', s.google_sign_in === 'configured' ? true : null, s.google_sign_in)),
+    h('p', {}, h('a', { href: '#/network' }, 'Run a network check'), ' — tests the internet connection and each online book service.')),
     h('h2', {}, 'Recent server errors'), table([{ key: 'at', label: 'When', render: r => fmtTime(r.at) }, { key: 'code', label: 'Code' }, { key: 'path', label: 'Where' }], s.recent_errors, { empty: 'No recent errors.' }));
 }

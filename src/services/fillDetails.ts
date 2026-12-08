@@ -59,7 +59,7 @@ export function startFill(db: DB, staffId: number, opts: { lookup?: (isbn: strin
           status.last = row.title;
           const r = await lookup(row.isbn);
           if ('error' in r) {
-            if (/reach|turned off/i.test(r.error)) { status.stopped = r.error; break; }   // offline or lookups off: stop, try again later
+            if (/reach|busy|turned off/i.test(r.error)) { status.stopped = r.error; break; }   // offline, services busy, or lookups off: stop, try again later
             status.failed++;
           } else if (!r.found) status.not_found++;
           else {

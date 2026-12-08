@@ -45,7 +45,7 @@ test('your library first: misread words still find the book, with what to scan a
 
 test('online search: Open Library results with an ISBN and cover; duplicates merged; offline is reported', async () => {
   const { db } = setup();
-  db.prepare(`UPDATE settings SET value = 'false' WHERE key = 'metadata_googlebooks'`).run();
+  db.prepare(`UPDATE settings SET value = 'false' WHERE key IN ('metadata_googlebooks', 'metadata_applebooks')`).run();
   const fake = (async (url: string) => {
     assert.match(url, /search\.json\?q=Hatchet\+Gary\+Paulsen/);
     return { ok: true, status: 200, json: async () => ({ docs: [
@@ -59,7 +59,7 @@ test('online search: Open Library results with an ISBN and cover; duplicates mer
   assert.match(r.books[0].cover_url!, /\/b\/id\/42-M\.jpg$/);
   assert.equal(r.books[1].isbn, null);
   const down = await searchBooksOnline(db, 'Hatchet', (async () => { throw new Error('offline'); }) as any);
-  assert.match(down.error!, /Could not reach/);
+  assert.match(down.error!, /couldn’t reach the online book services/);
 });
 
 test('several searches combined: the book found by more of them ranks first, even if one search had a misread word', async () => {

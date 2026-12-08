@@ -40,6 +40,7 @@ import { googleConfigured, startGoogleSignIn, verifyGoogleCallback, staffSession
 import * as student from './services/student.js';
 import { readIsbnFromImage, readCoverText } from './services/isbnOcr.js';
 import { searchBooksOnlineMulti, bookLanguage } from './services/lookup.js';
+import { runNetworkCheck } from './services/netcheck.js';
 import * as messaging from './services/messaging.js';
 import * as flags from './services/flags.js';
 import { deletePlan, deleteBook, eraseAllPreview, eraseAllBooks, setErasePassword, checkErasePassword } from './services/deleteBook.js';
@@ -49,7 +50,7 @@ const messagingStatus = messaging.messagingStatus;
 
 const COOKIE = 'asl_session';
 const PUBLIC_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
-export const APP_VERSION = '0.36.1';
+export const APP_VERSION = '0.37.0';
 
 declare global { namespace Express { interface Request { user?: auth.StaffUser; token?: string } } }
 
@@ -520,6 +521,13 @@ export function createApp(db: DB, opts: { clock?: () => Date; onRestart?: () => 
   }));
   // Find a book from a photo of its front cover or spine (or from words typed/edited by staff): this catalog first,
   // then the online book services (Add a book only).
+  // Network check: can this computer reach the internet and each online book service? (Any staff member can run it.)
+  app.get('/api/network-check', needs('catalog.view'), rateLimit(30, 15 * 60_000), wrap(async req => {
+    if (req.user!.kiosk) throw forbidden('catalog.view');
+    return runNetworkCheck(fetch);
+  }));
+  // A tiny answer for timing the trip from this device to the library computer.
+  app.get('/api/ping', needs(), wrap(() => ({ ok: true, at: Date.now() })));
   app.post('/api/identify-book', needs('catalog.view'), rateLimit(120, 15 * 60_000), wrap(async req => {
     if (!['circulation.checkout', 'circulation.return', 'catalog.edit'].some(p => req.user!.permissions.has(p)) || req.user!.kiosk) throw forbidden('catalog.edit');
     const images = (Array.isArray(req.body?.images) ? req.body.images : []).slice(0, 3)

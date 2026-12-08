@@ -87,6 +87,10 @@ The public catalog is at `http://HOST-IP:3000/catalog`.
 ## 4. Health checks
 - In the app: **System status** shows database health, backup status, the last restore test, offline/sync counts, ISBN lookup, and messaging.
 - From any computer: `http://HOST-IP:3000/health` should show `"status":"ok"`.
+- In the app: **Administration → Network check** tests this device → the library computer, then the library computer →
+  the internet → each online book service (Open Library title search, ISBN lookup and covers, Google Books, Apple Books).
+  Each one shows **Working**, **Slow**, **Busy** or **Can't reach**, with what to do, plus the last book-service requests
+  the library made (so a failed title search can be checked afterwards).
 
 ## 5. Updating to a new version
 1. Make a backup (Backups → *Back up now*) and copy it to USB.
@@ -104,6 +108,7 @@ The public catalog is at `http://HOST-IP:3000/catalog`.
 | Account locked | Wait 15 minutes, or an administrator unlocks it in *Staff & roles*. |
 | Forgot admin password, no other admin | On the host: `npm run reset-admin -- <username>` (see Admin guide). |
 | ISBN lookup fails | The internet may be down. Save the book with the details you have and use *Look up details and covers online* on the book's page later. |
+| Search by title keeps failing or is slow | Run **Network check**. *Busy* or *Slow* means the book service is overloaded (on its end; try again in a minute, or scan the barcode). *Can't reach* for one service while others work usually means the school web filter blocks it: ask IT to allow `openlibrary.org`, `covers.openlibrary.org`, `www.googleapis.com` and `itunes.apple.com`. Google Books "too many requests" goes away with a free API key (Admin guide). |
 | Barcode scanner types nothing | Click the scan box first. Check the scanner is in "keyboard" (HID) mode and sends Enter after each scan. |
 | Labels print the wrong size | In the print dialog set *Scale 100% / Actual size* and *Margins: None*. Adjust **Label layout** in Settings. |
 | "Pending synchronization" badge | The host was unreachable. Items retry automatically every 30 seconds. Keep those books aside until they are confirmed. |

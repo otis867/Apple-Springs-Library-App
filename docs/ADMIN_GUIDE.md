@@ -82,6 +82,13 @@ and the app quietly uses Open Library only (System status shows "daily limit rea
 The free allowance (1,000 lookups a day) is plenty for a school library. To stop using Google Books entirely, set
 *Also use Google Books for missing details* to `false` in Settings. Details from Google are labelled "Google Books".
 
+### When title searches fail or are slow
+Open Library often takes 2–15 seconds to answer a title search and now and then drops one. The app waits up to
+15 seconds, starts a second try after 5 seconds, and uses whichever answers first. Apple Books (fast, but it lists no ISBN)
+also answers English searches, so a book can still be found and filled in when Open Library is down. When Google Books says
+"too many requests", the app stops asking it for 10 minutes. If a search still fails, the message says whether the
+**services are busy** (your internet works) or **the internet can't be reached**, and links to **Network check**.
+
 ## Merging duplicate editions
 On the duplicate edition's page, choose **Merge duplicate…**, find the edition to keep, and review the preview: copies moved, loans, holds, and conflicting holds. Then confirm with a reason. Copies keep their IDs and history, holds keep their order, and the duplicate is archived (not deleted) with a link to the kept edition. Everything happens in one transaction, so a failed merge changes nothing.
 

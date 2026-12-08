@@ -52,3 +52,13 @@ test('Fill in missing details stops when the book services can’t be reached', 
   assert.equal(n, 1, 'stops at the first sign of being offline');
   assert.match(fillStatus().stopped!, /Could not reach/);
 });
+
+test('Fill in missing details also stops when the book services are busy', async () => {
+  const { db, admin } = setup();
+  book(db, 'A', 1, { isbn: '9780440414803', authors: '' }); book(db, 'B', 1, { isbn: '9780064400558', authors: '' });
+  let n = 0;
+  const st = startFill(db, admin.id, { pauseMs: 0, lookup: async () => { n++; return { error: 'The online book services are busy or slow right now (the internet is working). You can save the book now and retry the lookup later.' }; } }) as any;
+  await st.finished;
+  assert.equal(n, 1, 'stops instead of asking a busy service again and again');
+  assert.match(fillStatus().stopped!, /busy/);
+});
