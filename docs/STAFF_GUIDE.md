@@ -197,6 +197,11 @@ with a **Put it in Cabinet B** button (or it goes there automatically if that bo
 first, otherwise one for any genre, never a full one. Students looking a stored book up see “In storage — ask the
 librarian”. When there's room again, click **Not full any more**.
 
+**Filling a cabinet one at a time:** in Quick add → **Fill a shelf**, choose **What are you filling? → A cabinet**.
+It works exactly like filling shelves: the list shows only your cabinets, every book you scan goes into the cabinet named
+in big letters, **Done with this cabinet → Cabinet 2** moves on to the next one, and **New cabinet…** adds one that's
+already set up as a storage cabinet (named Cabinet 1, Cabinet 2, … for you). Choose **A shelf** to go back to shelves.
+
 ## Shelf genres (“wrong shelf?”)
 When you add or edit a shelf (*Shelves & locations* → **Add a shelf** or **Edit name, notes and genres**, or **New
 shelf…** in Quick add) you can tick the **genres that go on it** — for example Shelf 1: Fantasy and Science fiction.

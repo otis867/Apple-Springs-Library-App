@@ -239,3 +239,49 @@ test('a full shelf sends donated books to a storage cabinet', async () => {
   await page.locator('summary', { hasText: 'Fantasy shelf' }).getByText('Full', { exact: true }).waitFor({ state: 'detached' });
   assert.equal((db.prepare(`SELECT is_full FROM shelves WHERE name = 'Fantasy shelf'`).get() as any).is_full, 0);
 });
+
+test('Fill a shelf → “A cabinet”: fill storage cabinets one at a time, the same way as shelves', async () => {
+  createEdition(db, 1, { title: 'Cabinet Book One', authors: 'Box Donor', isbn: '9780064400558', confirm_distinct_reason: 'test' });
+  createEdition(db, 1, { title: 'Cabinet Book Two', authors: 'Box Donor', isbn: '9780545349239', confirm_distinct_reason: 'test' });
+  await page.goto(`${base}/#/catalog/quick`);
+  await page.locator('.shelf-banner').waitFor();
+  // Filling shelves: the cabinets aren't in the list.
+  assert.ok(await page.getByRole('radio', { name: 'A shelf' }).isChecked());
+  const options = () => page.locator('#fillshelf option').allInnerTexts();
+  assert.ok(!(await options()).some(o => /cabinet/i.test(o)), String(await options()));
+
+  // Filling cabinets: only cabinets, and the first one is picked.
+  await page.getByRole('radio', { name: 'A cabinet' }).check();
+  await page.locator('.shelf-name', { hasText: 'Back cabinet' }).waitFor();
+  assert.deepEqual(await options(), ['Not in a cabinet', 'Back cabinet']);
+  assert.equal(await page.locator('label[for=fillshelf]').innerText(), 'Or pick a cabinet');
+  await page.getByRole('button', { name: 'New cabinet…' }).waitFor();
+  await scan('9780064400558');
+  await page.getByText('Added “Cabinet Book One”').waitFor();
+  assert.match(await page.locator('.alert', { hasText: 'Cabinet Book One' }).innerText(), /in Back cabinet/);
+  await page.getByText('1 book put in this cabinet so far').waitFor();
+
+  // Done with this cabinet → a new cabinet, already set up as a storage cabinet.
+  await page.getByRole('button', { name: 'Done with this cabinet → new cabinet' }).click();
+  await dlg().getByRole('heading', { name: 'New cabinet' }).waitFor();
+  assert.equal(await dlg().getByLabel('Shelf name').inputValue(), 'Cabinet 1');
+  assert.ok(await dlg().getByRole('checkbox', { name: /This is a storage cabinet/ }).isChecked());
+  await dlg().getByRole('button', { name: 'Add and start filling it' }).click();
+  await page.locator('.shelf-name', { hasText: 'Cabinet 1' }).waitFor();
+  await scan('9780545349239');
+  await page.getByText('Added “Cabinet Book Two”').waitFor();
+  const placeOf = (title: string) => db.prepare(`SELECT s.name, s.is_storage FROM copies c JOIN editions e ON e.id = c.edition_id JOIN shelves s ON s.id = c.shelf_id WHERE e.title = ?`).get(title) as any;
+  assert.deepEqual({ ...placeOf('Cabinet Book One') }, { name: 'Back cabinet', is_storage: 1 });
+  assert.deepEqual({ ...placeOf('Cabinet Book Two') }, { name: 'Cabinet 1', is_storage: 1 });
+
+  // Remembered after a reload: still filling Cabinet 1.
+  await page.reload();
+  await page.locator('.shelf-name', { hasText: 'Cabinet 1' }).waitFor();
+  assert.ok(await page.getByRole('radio', { name: 'A cabinet' }).isChecked());
+  assert.equal(await page.getByRole('button', { name: /^Done with this cabinet/ }).count(), 1);
+
+  // Back to shelves: a shelf is picked again, and no cabinets are listed.
+  await page.getByRole('radio', { name: 'A shelf' }).check();
+  await page.getByRole('button', { name: /^Done with this shelf/ }).waitFor();
+  assert.ok(!(await options()).some(o => /cabinet/i.test(o)));
+});

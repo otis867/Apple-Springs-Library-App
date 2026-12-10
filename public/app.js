@@ -950,6 +950,11 @@ async function quickAddView() {
   const SHELF_KEY = 'asl.quickadd.shelf';
   const remembered = (() => { try { return localStorage.getItem(SHELF_KEY) ?? ''; } catch { return ''; } })();
   let shelfId = (meta.shelves ?? []).some(s => String(s.id) === remembered) ? remembered : '';
+  // Filling a shelf, or a storage cabinet: the same steps, with only cabinets (or only shelves) to pick from.
+  let kind = (meta.shelves ?? []).find(s => String(s.id) === shelfId)?.storage ? 'cabinet' : 'shelf';
+  const word = () => kind === 'cabinet' ? 'cabinet' : 'shelf';
+  const places = () => (meta.shelves ?? []).filter(s => !!s.storage === (kind === 'cabinet'));
+  const onIn = (id) => (meta.shelves ?? []).find(s => String(s.id) === String(id))?.storage ? 'in' : 'on';
   const scannedHere = new Map();                                   // shelf → books scanned onto it this session
   // Two ways to work: fill one shelf at a time, or sort a pile (e.g. a big donation) — each book scanned shows its genre
   // and the shelf set up for it, with one click (or automatically) to put it there.
@@ -975,7 +980,7 @@ async function quickAddView() {
   // On a phone the explanation folds away (tap to read it); on a computer it's open.
   const introBox = h('details', { class: 'quickadd-help', open: !matchMedia('(max-width: 700px)').matches }, h('summary', {}, 'How this works'), intro);
   const INTRO = {
-    shelf: ['Fill your shelves one at a time: pick a shelf, scan every book on it, then click “Done with this shelf” and carry on with the next. ',
+    shelf: ['Fill your shelves one at a time: pick a shelf, scan every book on it, then click “Done with this shelf” and carry on with the next. Filling a storage cabinet instead? Choose “A cabinet” below. ',
       'Each new book is saved straight away with everything the lookup finds, plus one copy on the shelf. If you scan a book that’s already in the library, it asks whether to move that copy here or add another copy. ',
       'Books with no details found go to “Needs details” — nothing is saved with made-up information.'],
     donation: ['Got a box of donated books? Scan each one: it’s added to the catalog with everything the lookup finds, and you see its genre in big letters and the shelf it goes on — click “Put it on …”, or tick “Put each book on its shelf automatically”. ',
@@ -994,36 +999,69 @@ async function quickAddView() {
   const shelfSel = h('select', { id: 'fillshelf', onchange: () => setShelf(shelfSel.value) });
   const banner = h('div', { class: 'shelf-banner', 'aria-live': 'polite' });
   const nextBtn = h('button', { class: 'primary', type: 'button', onclick: () => nextShelf() });
-  const drawShelves = () => { clear(shelfSel).append(h('option', { value: '' }, 'Not on a shelf'), ...(meta.shelves ?? []).map(s => h('option', { value: String(s.id) }, shelfLabel(s)))); shelfSel.value = shelfId; };
+  const pickLabel = h('label', { for: 'fillshelf' });
+  const newBtn = h('button', { type: 'button', onclick: () => newShelf() });
+  const kindPick = h('div', { class: 'fill-kind', role: 'radiogroup', 'aria-label': 'What are you filling?' });
+  const drawKind = () => clear(kindPick).append(h('span', { class: 'small muted' }, 'What are you filling? '),
+    ...[['shelf', 'A shelf'], ['cabinet', 'A cabinet']].map(([k, label]) => h('label', { class: 'fill-kind-opt' },
+      h('input', { type: 'radio', name: 'fillkind', value: k, checked: kind === k, onchange: () => setKind(k) }), ' ', label)));
+  const drawShelves = () => {
+    // Shelves (or cabinets) only — plus the one being filled, so a remembered choice is never hidden.
+    const list = (meta.shelves ?? []).filter(s => !!s.storage === (kind === 'cabinet') || String(s.id) === shelfId);
+    clear(shelfSel).append(h('option', { value: '' }, kind === 'cabinet' ? 'Not in a cabinet' : 'Not on a shelf'),
+      ...list.map(s => h('option', { value: String(s.id) }, kind === 'cabinet' ? `${s.name}${s.full ? ' (full)' : ''}` : shelfLabel(s))));
+    shelfSel.value = shelfId;
+    pickLabel.textContent = `Or pick a ${word()}`;
+    newBtn.textContent = `New ${word()}…`;
+    drawKind();
+  };
   const drawBanner = () => {
-    const n = scannedHere.get(shelfId) ?? 0, list = meta.shelves ?? [], i = list.findIndex(s => String(s.id) === shelfId);
+    const n = scannedHere.get(shelfId) ?? 0, list = places(), i = list.findIndex(s => String(s.id) === shelfId), w = word();
+    const cur = (meta.shelves ?? []).find(s => String(s.id) === shelfId);
     clear(banner).append(shelfId
       ? [h('div', { class: 'small muted' }, 'Now filling'), h('div', { class: 'shelf-name' }, shelfName(shelfId)),
-         h('div', { class: 'small' }, list[i]?.genres?.length ? `For: ${list[i].genres.join(', ')} — other genres get a “wrong shelf?” warning` : 'Any genre'),
-         list[i]?.full ? h('div', { class: 'small', style: 'color:var(--warn);font-weight:600' }, '⚠ This shelf is marked full.') : null,
-         h('div', {}, `${n} book${n === 1 ? '' : 's'} scanned onto this shelf so far`)]
-      : [h('div', { class: 'shelf-name' }, 'No shelf picked'), h('div', { class: 'small' }, 'Books scanned now won’t be on a shelf. Pick a shelf, or add one, to start filling it.')]);
-    nextBtn.textContent = !shelfId ? (list.length ? 'Start the first shelf' : 'Add your first shelf') : i < list.length - 1 ? `Done with this shelf → ${list[i + 1].name}` : 'Done with this shelf → new shelf';
+         h('div', { class: 'small' }, cur?.genres?.length ? `For: ${cur.genres.join(', ')} — other genres get a “wrong shelf?” warning` : 'Any genre'),
+         cur?.full ? h('div', { class: 'small', style: 'color:var(--warn);font-weight:600' }, `⚠ This ${w} is marked full.`) : null,
+         h('div', {}, `${n} book${n === 1 ? '' : 's'} ${cur?.storage ? 'put in this cabinet' : 'scanned onto this shelf'} so far`)]
+      : [h('div', { class: 'shelf-name' }, `No ${w} picked`), h('div', { class: 'small' }, kind === 'cabinet'
+          ? 'Books scanned now won’t be in a cabinet. Pick a cabinet, or add one, to start filling it.'
+          : 'Books scanned now won’t be on a shelf. Pick a shelf, or add one, to start filling it.')]);
+    nextBtn.textContent = !shelfId || i < 0 ? (list.length ? `Start the first ${w}` : `Add your first ${w}`) : i < list.length - 1 ? `Done with this ${w} → ${list[i + 1].name}` : `Done with this ${w} → new ${w}`;
   };
   const setShelf = (id) => {
     shelfId = String(id ?? '');
     try { localStorage.setItem(SHELF_KEY, shelfId); } catch { /* remembered for this visit only */ }
-    shelfSel.value = shelfId; drawBanner();
-    announce(shelfId ? `Now filling ${shelfName(shelfId)}` : 'Not filling a shelf');
+    // Picking a cabinet means filling cabinets (and a shelf, shelves).
+    const picked = (meta.shelves ?? []).find(s => String(s.id) === shelfId);
+    if (picked) kind = picked.storage ? 'cabinet' : 'shelf';
+    drawShelves(); drawBanner();
+    announce(shelfId ? `Now filling ${shelfName(shelfId)}` : `Not filling a ${word()}`);
     inp.focus();
   };
+  // Switching between shelves and cabinets: carry on with the first one (or none yet).
+  const setKind = (k) => {
+    if (k === kind) return;
+    kind = k;
+    const list = places();
+    shelfId = list.some(s => String(s.id) === shelfId) ? shelfId : '';
+    drawShelves();
+    setShelf(shelfId || (list[0]?.id ?? ''));
+  };
   // "Shelf 3" → "Shelf 4", "Shelf B" → "Shelf C": a suggestion for the next new shelf's name.
-  const nextName = (name) => { const m = name.match(/^(.*?)(\d+)(\D*)$/); if (m) return `${m[1]}${Number(m[2]) + 1}${m[3]}`; const l = name.match(/^(.*?)([A-Ya-y])$/); return l ? l[1] + String.fromCharCode(l[2].charCodeAt(0) + 1) : ''; };
+  const nextName = (name) => { const m = name.match(/^(.*?)(\d+)(\D*)$/); if (m) return `${m[1]}${Number(m[2]) + 1}${m[3]}`; const l = name.match(/^(.*[\s-])([A-Ya-y])$/); return l ? l[1] + String.fromCharCode(l[2].charCodeAt(0) + 1) : ''; };
   const newShelf = async (suggest = '') => {
-    const d = await dialog('New shelf', shelfFields({ name: suggest }), { submit: 'Add and start filling it' });
+    const cabinet = kind === 'cabinet';
+    const d = await dialog(cabinet ? 'New cabinet' : 'New shelf', shelfFields({ name: suggest || (cabinet ? nextCabinetName() : ''), is_storage: cabinet ? 1 : 0 }), { submit: 'Add and start filling it' });
     if (!d) { inp.focus(); return; }
     try { const r = await post('/api/shelves', d); meta = await get('/api/meta'); drawShelves(); setShelf(r.id); } catch (x) { alert(x.message); }
   };
+  // A name for a new cabinet: one more than the highest “Cabinet N”.
+  const nextCabinetName = () => `Cabinet ${Math.max(0, ...(meta.shelves ?? []).map(s => Number(s.name.match(/^cabinet\s*(\d+)$/i)?.[1] ?? 0))) + 1}`;
   const nextShelf = () => {
-    const list = meta.shelves ?? [], i = list.findIndex(s => String(s.id) === shelfId);
-    if (!shelfId && list.length) return setShelf(list[0].id);
+    const list = places(), i = list.findIndex(s => String(s.id) === shelfId);
+    if ((!shelfId || i < 0) && list.length) return setShelf(list[0].id);
     if (i >= 0 && i < list.length - 1) return setShelf(list[i + 1].id);
-    return newShelf(i >= 0 ? nextName(list[i].name) : 'Shelf 1');
+    return newShelf(i >= 0 ? nextName(list[i].name) : kind === 'cabinet' ? nextCabinetName() : 'Shelf 1');
   };
   const bump = (id) => { scannedHere.set(String(id ?? ''), (scannedHere.get(String(id ?? '')) ?? 0) + 1); drawBanner(); };
 
@@ -1037,7 +1075,7 @@ async function quickAddView() {
   let chain = Promise.resolve();
   let pendingStore = null;            // store barcode waiting for its book's ISBN (the next scan)
   const handle = (raw, picture) => { chain = chain.then(() => processScan(raw, picture)); };
-  const where = (id) => id ? ` · on ${shelfName(id)}` : '';
+  const where = (id) => id ? ` · ${onIn(id)} ${shelfName(id)}` : '';
   const showAdded = (r, here, replace) => {
     added.push(r.copy_id); updateCounter(); bump(here);
     const undo = h('button', { onclick: async () => {
@@ -1106,11 +1144,11 @@ async function quickAddView() {
     const putOurs = mode !== 'donation' && here && ours && String(ours.shelf_id ?? '') !== here ? h('button', { onclick: async () => {
       try {
         const m = await put(`/api/copies/${ours.copy_code}/shelf`, { shelf_id: here }); bump(here);
-        const moved = alertBox('ok', `Put “${r.title}” on ${shelfName(here)}`, 'No new copy was added.');
+        const moved = alertBox('ok', `Put “${r.title}” ${onIn(here)} ${shelfName(here)}`, 'No new copy was added.');
         answered(m.shelf_warning ? h('div', {}, moved, shelfWarningBox(m.shelf_warning, ours.copy_code)) : moved);
-        announce(`Put ${r.title} on ${shelfName(here)}`);
+        announce(`Put ${r.title} ${onIn(here)} ${shelfName(here)}`);
       } catch (x) { alert(`${x.message} ${x.action ?? ''}`); }
-    } }, `Put ours on ${shelfName(here)}`) : null;
+    } }, `Put ours ${onIn(here)} ${shelfName(here)}`) : null;
     const n = r.copies.length;
     const box = alertBox('warn', `Already in the library: “${r.title}”`,
       h('div', { style: 'margin:2px 0 6px' }, `You already have ${n} cop${n === 1 ? 'y' : 'ies'}. Add this one as another copy?`),
@@ -1181,9 +1219,8 @@ async function quickAddView() {
   drawShelves(); drawBanner();
   setTimeout(() => inp.focus(), 0);
   updateCounter(); drawNeeds();
-  shelfCard.append(banner, h('div', { class: 'row', style: 'margin-top:10px' }, nextBtn,
-    h('div', { class: 'field', style: 'margin:0' }, h('label', { for: 'fillshelf' }, 'Or pick a shelf'), shelfSel),
-    h('button', { type: 'button', onclick: () => newShelf() }, 'New shelf…')));
+  shelfCard.append(kindPick, banner, h('div', { class: 'row', style: 'margin-top:10px' }, nextBtn,
+    h('div', { class: 'field', style: 'margin:0' }, pickLabel, shelfSel), newBtn));
   drawMode();
   return page('Quick add',
     introBox,

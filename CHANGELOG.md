@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.37.1 — Fill a cabinet
+- **Quick add → Fill a shelf → “What are you filling? A shelf / A cabinet”.** Choose **A cabinet** to fill storage
+  cabinets one at a time the same way as shelves: only cabinets are listed, each scanned book goes into the cabinet shown,
+  **Done with this cabinet → Cabinet 2** moves on, and **New cabinet…** adds one already marked as a storage cabinet
+  (suggested name Cabinet 1, Cabinet 2, …). The choice is remembered on that computer.
+- Filling shelves no longer lists the cabinets, so a cabinet can't be picked by mistake.
+- Messages say “in Cabinet 1” rather than “on Cabinet 1”.
+- Fixed: the suggested name for the next shelf could change the last letter of a name (“Back cabinet” → “Back cabineu”);
+  only a lone letter such as “Shelf B” → “Shelf C” is counted on now.
+
 ## 0.37.0 — Title search that copes with slow book services, and a Network check
 - **Why title searches failed:** the online book services, not the school network. Open Library often takes 2–15
   seconds to answer and sometimes drops a request; the app gave up after 8 seconds. Google Books answers "too many
