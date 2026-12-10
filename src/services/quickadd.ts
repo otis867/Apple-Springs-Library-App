@@ -24,17 +24,19 @@ export type QuickAddResult =
   | { status: 'already_have'; edition_id: number; title: string; authors: string | null; copies: { copy_code: string; status: string; shelf: string | null; shelf_id: number | null }[]; placement?: Placement };
 /** The book's genre and the shelves set up for it (for sorting a donation). */
 type Placement = ReturnType<typeof bookPlacement>;
+/** Sorting a donation into cabinets only (Quick add → Sort a donation → Cabinets), or shelves first (the default). */
+const sortInto = (input: Input) => input.sort_into === 'cabinets' ? 'cabinets' as const : 'shelves' as const;
 
-type Input = { isbn: string; store_code?: string | null; shelf_id?: number | string | null; shelf_location?: string; replacement_cost?: string | number | null; add_copy?: boolean };
+type Input = { isbn: string; store_code?: string | null; shelf_id?: number | string | null; shelf_location?: string; replacement_cost?: string | number | null; add_copy?: boolean; sort_into?: 'shelves' | 'cabinets' };
 
 /** A book already in the library: add a copy only when staff said it's another copy; otherwise list its copies. */
 function existingBook(db: DB, staff: StaffUser, editionId: number, input: Input): QuickAddResult {
   const e = db.prepare('SELECT id, title, authors FROM editions WHERE id = ?').get(editionId) as any;
   const copies = db.prepare(`SELECT c.copy_code, c.status, c.shelf_id, ${shelfOf('c')} shelf FROM copies c WHERE c.edition_id = ? AND c.status <> 'withdrawn' ORDER BY length(c.copy_code), c.copy_code`).all(e.id) as any[];
-  if (copies.length && !input.add_copy) return { status: 'already_have', edition_id: e.id, title: e.title, authors: e.authors, copies, placement: bookPlacement(db, e.id) };
+  if (copies.length && !input.add_copy) return { status: 'already_have', edition_id: e.id, title: e.title, authors: e.authors, copies, placement: bookPlacement(db, e.id, { into: sortInto(input) }) };
   const [code] = addCopies(db, staff.id, e.id, 1, { shelf_id: input.shelf_id, shelf_location: input.shelf_location, replacement_cost: input.replacement_cost ?? null });
   return { status: 'copy_added', edition_id: e.id, title: e.title, authors: e.authors, copy_code: code, copy_id: copyIdOf(db, code), first_copy: !copies.length,
-    shelf_warning: shelfWarning(db, e.id, shelfIdOrNull(db, input.shelf_id)), placement: bookPlacement(db, e.id) };
+    shelf_warning: shelfWarning(db, e.id, shelfIdOrNull(db, input.shelf_id)), placement: bookPlacement(db, e.id, { into: sortInto(input) }) };
 }
 
 export async function quickAdd(db: DB, staff: StaffUser, input: Input, opts: { awaitCover?: boolean } = {}): Promise<QuickAddResult> {
@@ -76,7 +78,7 @@ export async function quickAdd(db: DB, staff: StaffUser, input: Input, opts: { a
     if (opts.awaitCover) await p;
   }
   return { status: 'created', edition_id: id, title: fields.title!, authors: fields.authors ?? null, copy_code: code, copy_id: copyIdOf(db, code), details: Object.keys(fields).length,
-    shelf_warning: shelfWarning(db, id, shelfIdOrNull(db, input.shelf_id)), placement: bookPlacement(db, id) };
+    shelf_warning: shelfWarning(db, id, shelfIdOrNull(db, input.shelf_id)), placement: bookPlacement(db, id, { into: sortInto(input) }) };
 }
 
 /** The database id of a copy (it never changes, even when its number is put in order). */

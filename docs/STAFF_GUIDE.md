@@ -197,6 +197,12 @@ with a **Put it in Cabinet B** button (or it goes there automatically if that bo
 first, otherwise one for any genre, never a full one. Students looking a stored book up see “In storage — ask the
 librarian”. When there's room again, click **Not full any more**.
 
+**Sorting a donation straight into cabinets:** in Quick add → **Sort a donation**, choose **Sort into: Cabinets**.
+Every book you scan shows its genre in big letters and **Put it in Cabinet 1** — the cabinet with its genre ticked, or else
+a cabinet with no genres ticked (such as a Misc. cabinet). Regular shelves are skipped. Tick **Put each book in its cabinet
+automatically** to skip the click. A book whose genre isn't known says so and isn't given a cabinet. **Sort into: Shelves**
+works as before. The choice is remembered on that computer.
+
 **Filling a cabinet one at a time:** in Quick add → **Fill a shelf**, choose **What are you filling? → A cabinet**.
 It works exactly like filling shelves: the list shows only your cabinets, every book you scan goes into the cabinet named
 in big letters, **Done with this cabinet → Cabinet 2** moves on to the next one, and **New cabinet…** adds one that's

@@ -967,14 +967,33 @@ async function quickAddView() {
     const n = [...sorted.values()].reduce((a, b) => a + b, 0);
     clear(tally).append(n ? [h('strong', {}, `${n} book${n === 1 ? '' : 's'} sorted so far. `),
       'By genre: ', [...sorted].sort((a, b) => b[1] - a[1]).map(([g, c]) => `${g} ${c}`).join(' · '),
-      sortedShelves.size ? h('div', {}, 'Put on: ', [...sortedShelves].sort((a, b) => b[1] - a[1]).map(([s, c]) => `${s} ${c}`).join(' · ')) : null] : 'Nothing scanned yet.');
+      sortedShelves.size ? h('div', {}, sortInto === 'cabinets' ? 'Put in: ' : 'Put on: ', [...sortedShelves].sort((a, b) => b[1] - a[1]).map(([s, c]) => `${s} ${c}`).join(' · ')) : null] : 'Nothing scanned yet.');
   };
   const modeTabs = h('div', { class: 'tabs', role: 'tablist', 'aria-label': 'How are you adding books?' });
   const shelfCard = h('div');
+  // Sort into shelves (cabinets only for full shelves), or straight into storage cabinets — remembered on this computer.
+  const SORT_KEY = 'asl.quickadd.sortinto';
+  let sortInto = (() => { try { return localStorage.getItem(SORT_KEY) === 'cabinets' ? 'cabinets' : 'shelves'; } catch { return 'shelves'; } })();
+  const sortPick = h('div', { class: 'fill-kind', role: 'radiogroup', 'aria-label': 'Sort the books into' });
+  const autoText = h('span');
+  const sortHelp = h('p', { class: 'small muted', style: 'margin:6px 0' });
+  const drawSortInto = () => {
+    clear(sortPick).append(h('span', { class: 'small muted' }, 'Sort into: '),
+      ...[['shelves', 'Shelves'], ['cabinets', 'Cabinets']].map(([k, label]) => h('label', { class: 'fill-kind-opt' },
+        h('input', { type: 'radio', name: 'sortinto', value: k, checked: sortInto === k, onchange: () => {
+          sortInto = k; try { localStorage.setItem(SORT_KEY, k); } catch { /* this visit only */ }
+          drawSortInto(); announce(k === 'cabinets' ? 'Sorting into cabinets' : 'Sorting onto shelves'); inp.focus();
+        } }), ' ', label)));
+    autoText.textContent = sortInto === 'cabinets' ? ' Put each book in its cabinet automatically' : ' Put each book on its shelf automatically';
+    sortHelp.textContent = sortInto === 'cabinets'
+      ? 'Each book goes to the cabinet with its genre ticked (Shelves & locations → Edit name, notes and genres), or else to a cabinet with no genres ticked, such as a Misc. cabinet. Regular shelves are skipped.'
+      : 'Shelves are matched by the genres ticked for them (Shelves & locations → Edit name, notes and genres). When a book’s shelf is marked full, it goes to a storage cabinet instead.';
+  };
+  drawSortInto();
   const donationCard = h('div', { class: 'card donation-card' },
-    h('div', { class: 'shelf-name' }, 'This donation'),
-    h('label', { for: 'auto-shelve', style: 'font-weight:400' }, autoShelve, ' Put each book on its shelf automatically'),
-    h('p', { class: 'small muted', style: 'margin:6px 0' }, 'Shelves are matched by the genres ticked for them (Shelves & locations → Edit name, notes and genres). When a book’s shelf is marked full, it goes to a storage cabinet instead.'), tally);
+    h('div', { class: 'shelf-name' }, 'This donation'), sortPick,
+    h('label', { for: 'auto-shelve', style: 'font-weight:400' }, autoShelve, autoText),
+    sortHelp, tally);
   // The top of the page describes the tab you're on.
   const intro = h('p', { class: 'quickadd-intro' });
   // On a phone the explanation folds away (tap to read it); on a computer it's open.
@@ -983,7 +1002,7 @@ async function quickAddView() {
     shelf: ['Fill your shelves one at a time: pick a shelf, scan every book on it, then click “Done with this shelf” and carry on with the next. Filling a storage cabinet instead? Choose “A cabinet” below. ',
       'Each new book is saved straight away with everything the lookup finds, plus one copy on the shelf. If you scan a book that’s already in the library, it asks whether to move that copy here or add another copy. ',
       'Books with no details found go to “Needs details” — nothing is saved with made-up information.'],
-    donation: ['Got a box of donated books? Scan each one: it’s added to the catalog with everything the lookup finds, and you see its genre in big letters and the shelf it goes on — click “Put it on …”, or tick “Put each book on its shelf automatically”. ',
+    donation: ['Got a box of donated books? Scan each one: it’s added to the catalog with everything the lookup finds, and you see its genre in big letters and the shelf it goes on — click “Put it on …”, or tick “Put each book on its shelf automatically”. Choose “Sort into: Cabinets” to put every book in a storage cabinet instead. ',
       'If you already have the book, it asks before adding another copy. Books with no details found go to “Needs details” — nothing is saved with made-up information.'],
   };
   const drawMode = () => {
@@ -1114,7 +1133,8 @@ async function quickAddView() {
       h('div', { class: 'placement-genre' }, genre),
       goes && !goes.storage ? h('div', { class: 'placement-shelf' }, 'Goes on ', h('strong', {}, goes.name),
           others.length ? h('span', { class: 'small muted' }, ` (also fits: ${others.map(s => s.name).join(', ')})`) : null)
-        : goes?.storage ? h('div', { class: 'placement-shelf' }, h('div', { class: 'small' }, `${goes.why} —`), 'Put it in ', h('strong', {}, goes.name), h('span', { class: 'small muted' }, ' (storage)'))
+        : goes?.storage ? h('div', { class: 'placement-shelf' }, goes.why ? h('div', { class: 'small' }, `${goes.why} —`) : null, 'Put it in ', h('strong', {}, goes.name), goes.why ? h('span', { class: 'small muted' }, ' (storage)') : null)
+        : p.into === 'cabinets' ? h('div', { class: 'small' }, p.genre ? `No cabinet with room is set up for ${p.genre}, and there’s no cabinet with room for any genre. Tick ${p.genre} on a cabinet, or add a Misc. cabinet with no genres ticked (Shelves & locations).` : 'The book services didn’t say its genre, so no cabinet was picked. Set its genre on the book’s page (Open → Edit details).')
         : allFull ? h('div', { class: 'small' }, `${p.shelves.map(s => s.name).join(' and ')} ${p.shelves.length === 1 ? 'is' : 'are'} full, and no storage cabinet has room. Add one under Shelves & locations (tick “This is a storage cabinet”).`)
         : h('div', { class: 'small' }, p.genre ? `No shelf is set up for ${p.genre} yet. Tick ${p.genre} on a shelf under Shelves & locations, or put it on any shelf later.` : 'The book services didn’t say. Set its genre on the book’s page (Open → Edit details).'),
       goes ? h('div', { class: 'row', style: 'margin-top:6px' },
@@ -1154,7 +1174,7 @@ async function quickAddView() {
       h('div', { style: 'margin:2px 0 6px' }, `You already have ${n} cop${n === 1 ? 'y' : 'ies'}. Add this one as another copy?`),
       h('div', { class: 'row answer-row' },
         h('button', { class: 'primary', onclick: async () => {
-          try { asking.delete(r.edition_id); const r2 = await post('/api/quick-add', { isbn: raw, store_code: store, shelf_id: here, replacement_cost: cost.value, add_copy: true }); showAdded(r2, here, replace); }
+          try { asking.delete(r.edition_id); const r2 = await post('/api/quick-add', { isbn: raw, store_code: store, shelf_id: here, replacement_cost: cost.value, add_copy: true, sort_into: mode === 'donation' ? sortInto : undefined }); showAdded(r2, here, replace); }
           catch (x) { alert(`${x.message} ${x.action ?? ''}`); }
         } }, 'Add as a copy'),
         h('button', { onclick: () => { answered(alertBox('info', `Cancelled — “${r.title}” wasn’t added.`)); announce('Cancelled'); inp.focus(); } }, 'Cancel'),
@@ -1177,7 +1197,7 @@ async function quickAddView() {
     }
     try {
       const store = isIsbnScan(raw.replace(/\D/g, '')) || /^\d{9}[\dXx]$/.test(raw.replace(/[^\dXx]/g, '')) ? pendingStore : null;
-      const r = await post('/api/quick-add', { isbn: raw, store_code: store, shelf_id: here, replacement_cost: cost.value });
+      const r = await post('/api/quick-add', { isbn: raw, store_code: store, shelf_id: here, replacement_cost: cost.value, sort_into: mode === 'donation' ? sortInto : undefined });
       if (store) pendingStore = null;
       if (r.status === 'needs_isbn') {
         pendingStore = r.store_code;

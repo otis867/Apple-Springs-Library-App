@@ -214,7 +214,7 @@ test('sorting a donation: Quick add tells each book’s genre and the shelves se
   assert.deepEqual(r.placement.shelves.map((s: any) => s.name).sort(), ['Shelf A', 'Shelf B']);
   assert.ok([mixed, fantasy].includes(r.placement.shelves[0].id));
   const none: any = await quickAdd(db, admin, { isbn: '9780440414803' });
-  assert.deepEqual(none.placement, { genre: null, genres: [], shelves: [], goes: null }, 'no genre: no recommendation');
+  assert.deepEqual(none.placement, { genre: null, genres: [], shelves: [], goes: null, into: 'shelves' }, 'no genre: no recommendation');
   const again: any = await quickAdd(db, admin, { isbn: '9780545349239' });
   assert.equal(again.status, 'already_have'); assert.equal(again.placement.genre, 'Fantasy', 'also for a book already in the library');
 });
@@ -261,4 +261,36 @@ test('students see a stored book as “In storage — ask the librarian”', asy
     const r = await (await fetch(`http://127.0.0.1:${(server.address() as any).port}/api/public/search?q=Stored`)).json();
     assert.equal(r.rows[0].shelf, 'In storage — ask the librarian');
   } finally { server.close(); }
+});
+
+test('sorting a donation into cabinets: regular shelves are skipped; its genre’s cabinet, else the Misc. cabinet', async () => {
+  process.env.OPENLIBRARY_BASE = 'http://127.0.0.1:9'; process.env.GOOGLE_BOOKS_BASE = 'http://127.0.0.1:9'; process.env.APPLE_BOOKS_BASE = 'http://127.0.0.1:9';
+  const { db, admin } = setup();
+  const g = (name: string) => (db.prepare('SELECT id FROM genres WHERE name = ?').get(name) as any).id;
+  shelves.createShelf(db, admin.id, { name: 'Fantasy shelf', genre_ids: [g('Fantasy')] });            // a shelf with room
+  shelves.createShelf(db, admin.id, { name: 'Shelf for anything' });
+  const fantasyCab = shelves.createShelf(db, admin.id, { name: 'Cabinet 1', genre_ids: [g('Fantasy')], is_storage: '1' }).id;
+  const misc = shelves.createShelf(db, admin.id, { name: 'Misc.', is_storage: '1' }).id;
+  const dragon = book(db, 'Dragon', 0, { primary_genre_id: g('Fantasy') });
+  const life = book(db, 'A Life', 0, { primary_genre_id: g('Biography') });
+  const plain = book(db, 'Plain', 0);
+  // Shelves first (the default): the Fantasy shelf.
+  assert.equal(shelves.bookPlacement(db, dragon.id).goes!.name, 'Fantasy shelf');
+  // Into cabinets: the Fantasy cabinet; a Biography book (no cabinet of its own) goes to Misc.
+  assert.deepEqual(shelves.bookPlacement(db, dragon.id, { into: 'cabinets' }).goes, { id: fantasyCab, name: 'Cabinet 1', storage: true, why: null });
+  assert.deepEqual(shelves.bookPlacement(db, life.id, { into: 'cabinets' }).goes, { id: misc, name: 'Misc.', storage: true, why: null });
+  assert.deepEqual(shelves.bookPlacement(db, dragon.id, { into: 'cabinets' }).shelves, [], 'no shelves offered');
+  // Fantasy cabinet full: Misc. Misc full too: nowhere, said plainly by the page.
+  shelves.updateShelf(db, admin.id, fantasyCab, { is_full: '1' });
+  assert.equal(shelves.bookPlacement(db, dragon.id, { into: 'cabinets' }).goes!.name, 'Misc.');
+  shelves.updateShelf(db, admin.id, misc, { is_full: '1' });
+  assert.equal(shelves.bookPlacement(db, dragon.id, { into: 'cabinets' }).goes, null);
+  assert.equal(shelves.bookPlacement(db, plain.id, { into: 'cabinets' }).goes, null, 'no genre: no guess');
+  // Quick add passes the choice through.
+  shelves.updateShelf(db, admin.id, misc, { is_full: '0' });
+  book(db, 'Scanned Dragon', 0, { isbn: '9780545349239', primary_genre_id: g('Fantasy') });
+  const r: any = await quickAdd(db, admin, { isbn: '9780545349239', sort_into: 'cabinets' });
+  assert.equal(r.status, 'copy_added');
+  assert.equal(r.placement.into, 'cabinets');
+  assert.equal(r.placement.goes.name, 'Misc.', 'the Fantasy cabinet is still full');
 });

@@ -214,7 +214,9 @@ export function shelveBook(db: DB, staffId: number, editionId: number, shelfId: 
  * Where a book goes (Quick add “donation” sorting): its genres and the shelves set up for one of them. Shelves whose
  * genres include the book's main genre come first.
  */
-export function bookPlacement(db: DB, editionId: number) {
+export function bookPlacement(db: DB, editionId: number, opts: { into?: 'shelves' | 'cabinets' } = {}) {
+  // Sorting into cabinets only: regular shelves are left out, so every book goes to a cabinet.
+  const cabinetsOnly = opts.into === 'cabinets';
   const genres = bookGenres(db, editionId);
   const main = (db.prepare('SELECT primary_genre_id FROM editions WHERE id = ?').get(editionId) as any)?.primary_genre_id ?? null;
   const info = (id: number) => db.prepare('SELECT is_full, is_storage FROM shelves WHERE id = ?').get(id) as { is_full: number; is_storage: number };
@@ -223,7 +225,7 @@ export function bookPlacement(db: DB, editionId: number) {
     copies: (db.prepare(`SELECT COUNT(*) n FROM copies WHERE shelf_id = ? AND status <> 'withdrawn'`).get(s.id) as any).n as number }));
   fits.sort((a, b) => Number(b.main) - Number(a.main));
   // Shelves for the book (not storage), with room first; then where it goes: a shelf with room, else a storage cabinet.
-  const shelves = fits.filter(s => !s.is_storage).sort((a, b) => a.is_full - b.is_full)
+  const shelves = fits.filter(s => !s.is_storage && !cabinetsOnly).sort((a, b) => a.is_full - b.is_full)
     .map(({ id, name, copies, is_full }) => ({ id, name, copies, full: !!is_full }));
   const open = shelves.find(s => !s.full);
   let storage: { id: number; name: string } | null = null, why: string | null = null;
@@ -235,9 +237,9 @@ export function bookPlacement(db: DB, editionId: number) {
     const c = forGenre ?? (genres.length || shelves.length ? anyGenre : null);
     if (c) {
       storage = { id: c.id, name: c.name };
-      why = shelves.length ? `${shelves.map(s => s.name).join(' and ')} ${shelves.length === 1 ? 'is' : 'are'} full` : `No shelf is set up for ${genres[0] ?? 'this book'}`;
+      why = cabinetsOnly ? null : shelves.length ? `${shelves.map(s => s.name).join(' and ')} ${shelves.length === 1 ? 'is' : 'are'} full` : `No shelf is set up for ${genres[0] ?? 'this book'}`;
     }
   }
   const goes = open ? { id: open.id, name: open.name, storage: false, why: null } : storage ? { ...storage, storage: true, why } : null;
-  return { genre: genres[0] ?? null, genres, shelves, goes };
+  return { genre: genres[0] ?? null, genres, shelves, goes, into: cabinetsOnly ? 'cabinets' as const : 'shelves' as const };
 }

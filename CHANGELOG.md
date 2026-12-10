@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.37.2 — Sort a donation into cabinets
+- **Quick add → Sort a donation → “Sort into: Shelves / Cabinets”.** With **Cabinets**, every scanned book shows its
+  genre and **Put it in Cabinet 1**: the cabinet with its genre ticked, else a cabinet with no genres ticked (such as a
+  Misc. cabinet). Regular shelves are skipped, even ones with room. “Put each book in its cabinet automatically” skips
+  the click, and the running count says where each went (“Put in: Cabinet 1 4 · Misc. 2”).
+- **Shelves** (the default) works as before: a shelf for the book's genre, and a cabinet only when that shelf is full.
+- The choice is remembered on that computer.
+
 ## 0.37.1 — Fill a cabinet
 - **Quick add → Fill a shelf → “What are you filling? A shelf / A cabinet”.** Choose **A cabinet** to fill storage
   cabinets one at a time the same way as shelves: only cabinets are listed, each scanned book goes into the cabinet shown,

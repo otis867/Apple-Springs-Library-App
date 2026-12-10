@@ -285,3 +285,39 @@ test('Fill a shelf → “A cabinet”: fill storage cabinets one at a time, the
   await page.getByRole('button', { name: /^Done with this shelf/ }).waitFor();
   assert.ok(!(await options()).some(o => /cabinet/i.test(o)));
 });
+
+test('Sort a donation → “Sort into: Cabinets”: every book goes to a cabinet (its genre’s, else the one for anything), even with shelves set up', async () => {
+  const g = (name: string) => (db.prepare('SELECT id FROM genres WHERE name = ?').get(name) as any).id;
+  const cab = Number(db.prepare(`INSERT INTO shelves (name, is_storage) VALUES ('Fantasy cabinet', 1)`).run().lastInsertRowid);
+  db.prepare('INSERT INTO shelf_genres (shelf_id, genre_id) VALUES (?, ?)').run(cab, g('Fantasy'));
+  createEdition(db, 1, { title: 'Boxed Wizard', authors: 'Kind Donor', isbn: '9780439708180', primary_genre_id: g('Fantasy'), confirm_distinct_reason: 'test' });
+  createEdition(db, 1, { title: 'Boxed Clue', authors: 'Kind Donor', isbn: '9780316015844', primary_genre_id: g('Mystery'), confirm_distinct_reason: 'test' });
+  const placeOf = (t: string) => (db.prepare(`SELECT s.name FROM copies c JOIN editions e ON e.id = c.edition_id LEFT JOIN shelves s ON s.id = c.shelf_id WHERE e.title = ? ORDER BY c.id DESC`).get(t) as any)?.name ?? null;
+
+  await page.goto(`${base}/#/catalog/quick`);
+  await page.getByRole('tab', { name: 'Sort a donation' }).click();
+  assert.ok(await page.getByRole('radio', { name: 'Shelves' }).isChecked(), 'shelves first, as before');
+  await page.getByRole('radio', { name: 'Cabinets' }).check();
+  await page.getByText('Regular shelves are skipped').waitFor();
+  await page.getByLabel('Put each book in its cabinet automatically').check();
+
+  // A Fantasy book: the Fantasy cabinet, not the Fantasy shelf (which has room).
+  await scan('9780439708180');
+  const first = page.locator('.placement').first();
+  await first.locator('.placement-genre', { hasText: 'Fantasy' }).waitFor();
+  await first.getByText('✓ Put in Fantasy cabinet').waitFor();
+  assert.doesNotMatch(await first.innerText(), /No shelf is set up|shelf/i);
+  assert.equal(placeOf('Boxed Wizard'), 'Fantasy cabinet');
+  // A Mystery book (a Mystery shelf exists, but no Mystery cabinet): the cabinet for anything.
+  await scan('9780316015844');
+  await page.locator('.placement').first().getByText('✓ Put in Back cabinet').waitFor();
+  assert.equal(placeOf('Boxed Clue'), 'Back cabinet');
+  assert.match(await page.locator('.donation-card').innerText(), /Put in: .*Fantasy cabinet 1/);
+
+  // Remembered on this computer.
+  await page.reload();
+  await page.getByRole('tab', { name: 'Sort a donation' }).click();
+  assert.ok(await page.getByRole('radio', { name: 'Cabinets' }).isChecked());
+  await page.getByRole('radio', { name: 'Shelves' }).check();
+  await page.getByLabel('Put each book on its shelf automatically').waitFor();
+});
