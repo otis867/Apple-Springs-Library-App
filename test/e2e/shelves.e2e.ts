@@ -321,3 +321,59 @@ test('Sort a donation → “Sort into: Cabinets”: every book goes to a cabine
   await page.getByRole('radio', { name: 'Shelves' }).check();
   await page.getByLabel('Put each book on its shelf automatically').waitFor();
 });
+
+test('Not on a shelf: find books that were scanned but never put away, and put them on a shelf or in a cabinet', async () => {
+  const g = (name: string) => (db.prepare('SELECT id FROM genres WHERE name = ?').get(name) as any).id;
+  const lamb = createEdition(db, 1, { title: 'Lost Lamb', authors: 'Shelf Finder', primary_genre_id: g('Fantasy'), confirm_distinct_reason: 'test' });
+  const [lamb1, lamb2] = addCopies(db, 1, lamb, 2, {});
+  const lone = createEdition(db, 1, { title: 'Lone Clue', authors: 'Shelf Finder', primary_genre_id: g('Mystery'), confirm_distinct_reason: 'test' });
+  const [lone1] = addCopies(db, 1, lone, 1, {});
+  const placeOf = (code: string) => (db.prepare('SELECT s.name FROM copies c LEFT JOIN shelves s ON s.id = c.shelf_id WHERE c.copy_code = ?').get(code) as any)?.name ?? null;
+
+  // From the Shelves page.
+  await page.goto(`${base}/#/shelves`);
+  await page.getByRole('link', { name: 'See them and put them away' }).click();
+  await page.getByRole('heading', { name: 'Not on a shelf' }).waitFor();
+  const row = (code: string) => page.locator('tr', { has: page.getByRole('link', { name: code, exact: true }) });
+  await row(lamb1).waitFor();
+  assert.match(await row(lamb1).innerText(), /Lost Lamb[\s\S]*Fantasy/);
+  // Search narrows the list.
+  await page.getByLabel('Find a book that isn’t on a shelf').fill('lone clue');
+  await page.getByText(/showing 1\./).waitFor();
+  assert.equal(await row(lamb1).count(), 0);
+  await page.getByLabel('Find a book that isn’t on a shelf').fill('');
+  // Separate genres: a section for each, and a button to show just one.
+  const section = (genre: string) => page.locator('section.genre-group', { has: page.getByRole('heading', { name: genre }) });
+  await section('Fantasy').getByRole('link', { name: lamb1, exact: true }).waitFor();
+  await section('Mystery').getByRole('link', { name: lone1, exact: true }).waitFor();
+  assert.equal(await section('Mystery').getByRole('link', { name: lamb1, exact: true }).count(), 0, 'each book under its own genre');
+  await page.getByRole('button', { name: /^Mystery \(\d+\)$/ }).click();
+  await section('Mystery').waitFor();
+  assert.equal(await section('Fantasy').count(), 0, 'only Mystery shown');
+  await page.getByRole('button', { name: /^All \(\d+\)$/ }).click();
+  await section('Fantasy').waitFor();
+  // “Tick all Fantasy” ticks that genre's books only.
+  await section('Fantasy').getByRole('button', { name: /^Tick all Fantasy/ }).click();
+  assert.ok(await page.getByRole('checkbox', { name: `Tick Lost Lamb (${lamb2})` }).isChecked());
+  assert.ok(!(await page.getByRole('checkbox', { name: `Tick Lone Clue (${lone1})` }).isChecked()));
+  await section('Fantasy').getByRole('button', { name: 'Untick Fantasy' }).click();
+
+  // One click: the suggested shelf for its genre.
+  await row(lamb1).getByRole('button', { name: 'Put on Fantasy shelf' }).click();
+  await page.getByText('1 book put on Fantasy shelf.').waitFor();
+  assert.equal(await row(lamb1).count(), 0, 'it leaves the list');
+  assert.equal(placeOf(lamb1), 'Fantasy shelf');
+
+  // Tick two and put them both in a cabinet.
+  await page.getByRole('checkbox', { name: `Tick Lost Lamb (${lamb2})` }).check();
+  await page.getByRole('checkbox', { name: `Tick Lone Clue (${lone1})` }).check();
+  await page.getByText('2 ticked →').waitFor();
+  await page.getByLabel('Shelf or cabinet for the ticked books').selectOption({ label: 'Back cabinet (storage)' });
+  await page.getByRole('button', { name: 'Put the ticked books there' }).click();
+  await page.getByText('2 books put in Back cabinet.').waitFor();
+  assert.equal(placeOf(lamb2), 'Back cabinet');
+  assert.equal(placeOf(lone1), 'Back cabinet');
+
+  // It's in the menu too.
+  assert.equal(await page.locator('nav a[href="#/not-on-a-shelf"]').count() >= 1, true);
+});

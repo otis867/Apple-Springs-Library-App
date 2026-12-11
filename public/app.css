@@ -255,3 +255,7 @@ label.btn:has(.file-hidden:focus-visible) { outline: 3px solid var(--focus); out
   .answer-row > button { flex: 1 1 100%; }
 }
 .placement.to-storage { border-color: var(--warn); }
+/* Not on a shelf: a button per genre, and a section per genre */
+.genre-bar { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 12px; }
+.genre-group { margin: 18px 0; }
+.genre-group h2 { font-size: 1.25rem; }

@@ -11,7 +11,7 @@ const NAV = [
   ['Daily work', [['#/', 'Dashboard', 'dashboard.view'], ['#/checkout', 'Check out', 'circulation.checkout'], ['#/return', 'Return', 'circulation.return'],
     ['#/holds', 'Holds', 'holds.manage'], ['#/borrowers', 'Students', 'borrowers.view']]],
   ['Collection', [['#/catalog', 'Catalog', 'catalog.view'], ['#/catalog/new', 'Add a book', 'catalog.edit'], ['#/catalog/quick', 'Quick add', 'catalog.edit'], ['#/copies', 'All copies', 'catalog.view'],
-    ['#/comics', 'Comics', 'catalog.view'], ['#/inventory', 'Inventory', 'inventory.scan'], ['#/shelves', 'Shelves & locations', 'catalog.view'], ['#/flags', 'Flagged books', 'flags.review']]],
+    ['#/comics', 'Comics', 'catalog.view'], ['#/inventory', 'Inventory', 'inventory.scan'], ['#/shelves', 'Shelves & locations', 'catalog.view'], ['#/not-on-a-shelf', 'Not on a shelf', 'catalog.view'], ['#/flags', 'Flagged books', 'flags.review']]],
   ['Office', [['#/reports', 'Reports', 'reports.view'], ['#/charts', 'Charts', 'reports.view'], ['#/reminders', 'Overdue reminders', 'reports.view'], ['#/finance', 'Approvals', 'finance.approve'], ['#/reviews', 'Student reviews', 'reviews.moderate'], ['#/year-end', 'End of year', 'borrowers.archive'],
     ['#/import', 'Import', 'borrowers.import', 'catalog.edit']]],
   ['Administration', [['#/admin', 'Settings', 'settings.manage'], ['#/accounts', 'Staff & roles', 'accounts.manage'], ['#/connect', 'Connect a phone', 'settings.manage'], ['#/chromebooks', 'Connect student Chromebooks', 'settings.manage'], ['#/backups', 'Backups', 'backup.manage'],
@@ -134,7 +134,7 @@ const routes = [
   [/^#\/series\/(\d+)$/, seriesView], [/^#\/inventory$/, inventoryListView], [/^#\/inventory\/(\d+)$/, inventoryView],
   [/^#\/reports$/, reportsView], [/^#\/reports\/(\w+)(\?.*)?$/, reportView], [/^#\/reminders$/, remindersView], [/^#\/finance$/, approvalsView],
   [/^#\/import$/, importView], [/^#\/admin$/, adminView], [/^#\/erase-books$/, () => page('Erase all books', eraseAllBox())], [/^#\/accounts$/, accountsView], [/^#\/backups$/, backupsView], [/^#\/connect$/, () => connectView('phone')], [/^#\/chromebooks$/, () => connectView('chromebook')], [/^#\/sync$/, syncView],
-  [/^#\/audit$/, auditView], [/^#\/year-end$/, yearEndView], [/^#\/charts$/, chartsView], [/^#\/reviews(\?.*)?$/, reviewsView], [/^#\/flags(\?.*)?$/, flagsView], [/^#\/shelves$/, shelvesView], [/^#\/status$/, statusView], [/^#\/network$/, networkView],
+  [/^#\/audit$/, auditView], [/^#\/year-end$/, yearEndView], [/^#\/charts$/, chartsView], [/^#\/reviews(\?.*)?$/, reviewsView], [/^#\/flags(\?.*)?$/, flagsView], [/^#\/shelves$/, shelvesView], [/^#\/not-on-a-shelf$/, unshelvedView], [/^#\/status$/, statusView], [/^#\/network$/, networkView],
 ];
 let navigated = false;
 let pagesVisited = 0;      // pages opened in this window: “← Back” returns to the last one when there is one
@@ -993,7 +993,8 @@ async function quickAddView() {
   const donationCard = h('div', { class: 'card donation-card' },
     h('div', { class: 'shelf-name' }, 'This donation'), sortPick,
     h('label', { for: 'auto-shelve', style: 'font-weight:400' }, autoShelve, autoText),
-    sortHelp, tally);
+    sortHelp, tally,
+    h('p', { class: 'small', style: 'margin:6px 0 0' }, 'Books that didn’t get a place are listed under ', h('a', { href: '#/not-on-a-shelf' }, 'Not on a shelf'), '.'));
   // The top of the page describes the tab you're on.
   const intro = h('p', { class: 'quickadd-intro' });
   // On a phone the explanation folds away (tap to read it); on a computer it's open.
@@ -1793,6 +1794,104 @@ function shelfWarningBox(w, code, { onMoved, codes = [code], editionId = null } 
   return box;
 }
 
+/** Books scanned in but not on any shelf or in any cabinet: find them, and put them away one at a time or in a batch. */
+async function unshelvedView() {
+  const r = await get('/api/shelves/not-on-a-shelf');
+  const edit = can('copies.manage');
+  let rows = r.copies;
+  const ticked = new Set();
+  const q = input('q', '', { placeholder: 'Title, author, copy ID or ISBN', 'aria-label': 'Find a book that isn’t on a shelf', autocomplete: 'off' });
+  // Separate genres: a button for each (with how many), and the list split into one section per genre.
+  const NONE = 'Genre not known';
+  const genreOf = (c) => c.genre ?? NONE;
+  const genreOrder = (a, b) => (a === NONE) - (b === NONE) || a.localeCompare(b);
+  let genre = '';
+  const genreBar = h('div', { class: 'genre-bar noprint', role: 'group', 'aria-label': 'Show one genre' });
+  const WHEN = [['', 'Any time'], ['today', 'Added today'], ['week', 'Added this week']];
+  const whenSel = select('when', WHEN, '');
+  const out = h('div'), count = h('p', { 'aria-live': 'polite' }), msg = h('div', { 'aria-live': 'polite' });
+  const day = (d) => new Date(d).toDateString();
+  const shown = () => {
+    const words = q.value.trim().toLowerCase(), w = whenSel.value, now = Date.now();
+    return rows.filter(c => (!words || [c.title, c.authors, c.copy_code, c.isbn].some(x => String(x ?? '').toLowerCase().includes(words)))
+      && (!genre || genreOf(c) === genre)
+      && (!w || (w === 'today' ? day(c.created_at) === day(now) : now - new Date(c.created_at) < 7 * 86400_000)));
+  };
+  // Put copies away; each one leaves the list once it's on a shelf.
+  const putAway = async (codes, shelf) => {
+    clear(msg);
+    let done = 0;
+    for (const code of codes) {
+      try { await put(`/api/copies/${code}/shelf`, { shelf_id: shelf.id }); done++; rows = rows.filter(c => c.copy_code !== code); ticked.delete(code); }
+      catch (x) { msg.append(alertBox('err', `${code}: ${x.message}`)); break; }
+    }
+    if (done) { msg.prepend(alertBox('ok', `${done === 1 ? '1 book' : `${done} books`} put ${shelf.storage ? 'in' : 'on'} ${shelf.name}.`)); announce(`${done} put ${shelf.storage ? 'in' : 'on'} ${shelf.name}`); }
+    draw();
+  };
+  const tick = (code, on) => { if (on) ticked.add(code); else ticked.delete(code); };
+  const bulkSel = shelfSelect('bulk_shelf');
+  bulkSel.setAttribute('aria-label', 'Shelf or cabinet for the ticked books');
+  bulkSel.style.cssText = 'width:auto;max-width:320px;flex:0 1 320px';
+  bulkSel.querySelector('option[value=""]').textContent = 'Choose a shelf or cabinet…';
+  const bulkBtn = h('button', { type: 'button', class: 'primary', onclick: async () => {
+    const shelf = (meta.shelves ?? []).find(s => String(s.id) === bulkSel.value);
+    if (!shelf) return alert('Choose the shelf or cabinet first.');
+    if (!ticked.size) return alert('Tick the books to put there first.');
+    await putAway([...ticked], shelf);
+  } }, 'Put the ticked books there');
+  const tickAll = h('button', { type: 'button', onclick: () => { const list = shown(), all = list.every(c => ticked.has(c.copy_code)); for (const c of list) tick(c.copy_code, !all); draw(); } });
+  const bulk = edit ? h('div', { class: 'card row', style: 'align-items:center' }, tickAll, h('strong', { class: 'ticked-count' }), bulkSel, bulkBtn) : null;
+  const draw = () => {
+    if (genre && !rows.some(c => genreOf(c) === genre)) genre = '';     // that genre's books are all put away
+    const list = shown();
+    count.textContent = rows.length
+      ? `${rows.length} book${rows.length === 1 ? ' isn’t' : 's aren’t'} on a shelf or in a cabinet yet${list.length !== rows.length ? ` — showing ${list.length}` : ''}.`
+      : '';
+    // Genre buttons: All, then each genre with its count.
+    const counts = new Map();
+    for (const c of rows) counts.set(genreOf(c), (counts.get(genreOf(c)) ?? 0) + 1);
+    clear(genreBar).append(...(rows.length ? [['', `All (${rows.length})`], ...[...counts.keys()].sort(genreOrder).map(g => [g, `${g} (${counts.get(g)})`])] : [])
+      .map(([g, label]) => h('button', { type: 'button', class: g === genre ? 'primary' : null, 'aria-pressed': String(g === genre), onclick: () => { genre = g; draw(); } }, label)));
+    if (bulk) {
+      bulk.querySelector('.ticked-count').textContent = `${ticked.size} ticked →`;
+      tickAll.textContent = list.length && list.every(c => ticked.has(c.copy_code)) ? 'Untick all shown' : `Tick all shown (${list.length})`;
+      bulk.hidden = !rows.length;
+    }
+    if (!rows.length) return clear(out).append(alertBox('ok', 'Every book is on a shelf or in a cabinet.'));
+    if (!list.length) return clear(out).append(h('p', { class: 'muted' }, 'No books match. Clear the search to see them all.'));
+    const columns = [
+      ...(edit ? [{ key: 'tick', label: '', sort: false,
+        render: c => h('input', { type: 'checkbox', 'aria-label': `Tick ${c.title} (${c.copy_code})`, checked: ticked.has(c.copy_code), onchange: (e) => { tick(c.copy_code, e.target.checked); draw(); } }) }] : []),
+      { key: 'title', label: 'Book', render: c => [link(`#/catalog/${c.edition_id}`, c.title), c.authors ? h('div', { class: 'small muted' }, c.authors) : null] },
+      { key: 'copy_code', label: 'Copy ID', render: c => link(`#/copy/${c.copy_code}`, c.copy_code) },
+      { key: 'created_at', label: 'Added', render: c => fmtTime(c.created_at) },
+      { key: 'status', label: 'Status', render: c => badge(c.status) },
+      ...(edit ? [{ key: 'goes', label: 'Put it away', sort: false, render: c => {
+        const choices = [c.goes, c.cabinet && c.cabinet.id !== c.goes?.id ? c.cabinet : null].filter(Boolean);
+        return choices.length ? h('div', { class: 'row' }, choices.map((p, i) => h('button', { type: 'button', class: i ? null : 'primary', onclick: () => putAway([c.copy_code], p) }, `${p.storage ? 'Put in' : 'Put on'} ${p.name}`)))
+          : h('span', { class: 'small muted' }, c.genre ? `No shelf or cabinet for ${c.genre} — tick it and choose one above` : 'Genre not known — tick it and choose a place above');
+      } }] : [])];
+    // One section per genre, each with its own count and a way to tick the whole genre at once.
+    const groups = new Map();
+    for (const c of list) { const g = genreOf(c); if (!groups.has(g)) groups.set(g, []); groups.get(g).push(c); }
+    clear(out).append(...[...groups.keys()].sort(genreOrder).map(g => {
+      const books = groups.get(g), all = books.every(c => ticked.has(c.copy_code));
+      return h('section', { class: 'genre-group', 'aria-label': g },
+        h('div', { class: 'row', style: 'align-items:center;justify-content:space-between' },
+          h('h2', { style: 'margin:0' }, g, h('span', { class: 'muted', style: 'font-weight:400' }, ` · ${books.length} book${books.length === 1 ? '' : 's'}`)),
+          edit ? h('button', { type: 'button', onclick: () => { for (const c of books) tick(c.copy_code, !all); draw(); } }, all ? `Untick ${g}` : `Tick all ${g} (${books.length})`) : null),
+        table(columns, books, { sortable: false }));
+    }));
+  };
+  for (const el of [q, whenSel]) el.addEventListener(el === q ? 'input' : 'change', draw);
+  draw();
+  return page('Not on a shelf',
+    h('p', { class: 'muted' }, 'Books you’ve scanned in that aren’t on a shelf or in a cabinet yet, sorted by genre, newest first. Click the shelf or cabinet a book should go in — or tick several (or a whole genre) and put them all in one place.'),
+    genreBar,
+    h('div', { class: 'row noprint', style: 'align-items:flex-end' }, h('div', { style: 'flex:1;min-width:200px' }, q), field('When', whenSel)),
+    count, bulk, msg, out);
+}
+
 async function shelvesView() {
   const o = await get('/api/shelves');
   const edit = can('copies.manage');
@@ -1844,7 +1943,7 @@ async function shelvesView() {
           m.fits.slice(0, 2).map(f => h('button', { onclick: save(async () => put(`/api/copies/${m.copy_code}/shelf`, { shelf_id: f.id })) }, `Move to ${f.name}`)),
           h('button', { onclick: save(async () => post(`/api/copies/${m.copy_code}/shelf-ok`)) }, 'It belongs here')) } : null].filter(Boolean), o.misplaced)) : null,
     o.shelves.length ? o.shelves.map(shelfCard) : h('div', { class: 'card' }, h('p', { style: 'margin:0' }, 'No shelves yet. Add them here, or as you go in Quick add.')),
-    o.copies_not_on_a_shelf ? h('p', { class: 'small muted' }, `${o.copies_not_on_a_shelf} cop${o.copies_not_on_a_shelf === 1 ? 'y isn’t' : 'ies aren’t'} on a shelf yet. Scan them in Quick add while filling a shelf (choose “Put ours on …”), or use Put on a shelf on the book’s page.`) : null));
+    o.copies_not_on_a_shelf ? h('p', {}, `${o.copies_not_on_a_shelf} book${o.copies_not_on_a_shelf === 1 ? ' isn’t' : 's aren’t'} on a shelf or in a cabinet yet. `, h('a', { class: 'btn', href: '#/not-on-a-shelf' }, 'See them and put them away')) : null));
 }
 
 // ------------------------------------------------------------------ flagged books

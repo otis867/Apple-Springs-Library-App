@@ -50,7 +50,7 @@ const messagingStatus = messaging.messagingStatus;
 
 const COOKIE = 'asl_session';
 const PUBLIC_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
-export const APP_VERSION = '0.37.2';
+export const APP_VERSION = '0.38.0';
 
 declare global { namespace Express { interface Request { user?: auth.StaffUser; token?: string } } }
 
@@ -684,6 +684,8 @@ export function createApp(db: DB, opts: { clock?: () => Date; onRestart?: () => 
   app.post('/api/shelves', needs('copies.manage'), wrap(req => shelves.createShelf(db, req.user!.id, req.body ?? {})));
   app.put('/api/shelves/:id', needs('copies.manage'), wrap(req => shelves.updateShelf(db, req.user!.id, num(req.params.id), req.body ?? {})));
   app.delete('/api/shelves/:id', needs('copies.manage'), wrap(req => shelves.deleteShelf(db, req.user!.id, num(req.params.id))));
+  // Books scanned in but not on any shelf or in any cabinet yet (the “Not on a shelf” page).
+  app.get('/api/shelves/not-on-a-shelf', needs('catalog.view'), wrap(() => shelves.unshelvedCopies(db)));
   app.get('/api/shelves/:id', needs('catalog.view'), wrap(req => shelves.shelfCopies(db, num(req.params.id))));
   app.post('/api/editions/:id/shelve', needs('copies.manage'), wrap(req => {
     // A new shelf can be made right here (by name); otherwise an existing shelf, or none.

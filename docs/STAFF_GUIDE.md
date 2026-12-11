@@ -188,6 +188,15 @@ genres below), with a **Put it on …** button. Tick **Put each book on its shel
 A running count shows how many books of each genre you've sorted and where they went. A book with no genre, or a
 genre no shelf is set up for, says so — it's still added, just not on a shelf.
 
+## Books not on a shelf yet
+**Collection → Not on a shelf** lists every book that's been scanned in but isn't on a shelf or in a cabinet — for
+example donated books whose genre wasn't known, or books scanned without a shelf picked. They're split into a section
+per genre (Fantasy · 3 books, Mystery · 2 books …), with a button for each genre at the top to show just that one, and
+a search box for title, author, copy ID or ISBN. Each book has a **Put on Shelf 1** / **Put in Cabinet 2** button for the
+place its genre goes. Or tick books — **Tick all Fantasy** ticks a whole genre — choose a shelf or cabinet, and click
+**Put the ticked books there**. Books leave the list as they're put away. *Shelves & locations* says how many there
+are, with a link.
+
 ## Full shelves and storage cabinets
 When a shelf has no more room, open *Shelves & locations*, open the shelf and click **Mark full** (or tick **This shelf
 is full** in **Edit name, notes and genres**). Storage cabinets (for example in the back room) are added like shelves —

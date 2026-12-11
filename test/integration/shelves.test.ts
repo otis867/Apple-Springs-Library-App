@@ -294,3 +294,33 @@ test('sorting a donation into cabinets: regular shelves are skipped; its genreâ€
   assert.equal(r.placement.into, 'cabinets');
   assert.equal(r.placement.goes.name, 'Misc.', 'the Fantasy cabinet is still full');
 });
+
+test('Not on a shelf: lists books without a shelf (newest first) with where each would go; withdrawn and shelved ones left out', async () => {
+  const { db, admin } = setup();
+  const g = (name: string) => (db.prepare('SELECT id FROM genres WHERE name = ?').get(name) as any).id;
+  const shelf = shelves.createShelf(db, admin.id, { name: 'Fantasy shelf', genre_ids: [g('Fantasy')] }).id;
+  const cab = shelves.createShelf(db, admin.id, { name: 'Misc.', is_storage: '1' }).id;
+  book(db, 'Dragon', 2, { primary_genre_id: g('Fantasy') });
+  book(db, 'Clue', 1, { primary_genre_id: g('Mystery') });
+  const plain = book(db, 'Plain', 1);
+  const gone = book(db, 'Gone', 1);
+  db.prepare(`UPDATE copies SET status = 'withdrawn' WHERE edition_id = ?`).run(gone.id);
+  const [shelved] = listCopies(db, { q: 'Dragon' }).rows.map((c: any) => c.copy_code);
+  updateCopy(db, admin.id, shelved, { shelf_id: shelf });
+  db.prepare(`UPDATE copies SET created_at = '2020-01-01T00:00:00.000Z' WHERE edition_id = ?`).run(plain.id);
+
+  const r = shelves.unshelvedCopies(db);
+  assert.equal(r.total, 3);
+  assert.deepEqual(r.copies.map((c: any) => c.title).sort(), ['Clue', 'Dragon', 'Plain']);
+  assert.equal(r.copies[r.copies.length - 1].title, 'Plain', 'oldest last');
+  const by = Object.fromEntries(r.copies.map((c: any) => [c.title, c]));
+  assert.equal(by.Dragon.goes.name, 'Fantasy shelf');
+  assert.equal(by.Dragon.cabinet.name, 'Misc.');
+  assert.equal(by.Clue.goes.name, 'Misc.', 'no Mystery shelf: the cabinet for anything');
+  assert.equal(by.Plain.goes, null, 'no genre: no guess');
+  assert.equal(by.Plain.genre, null);
+  // Once it's put away, it leaves the list.
+  shelves.shelveCopy(db, admin.id, by.Clue.copy_code, cab);
+  assert.equal(shelves.unshelvedCopies(db).total, 2);
+  assert.equal(shelves.shelvesOverview(db).copies_not_on_a_shelf, 2);
+});

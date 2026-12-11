@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.38.0 — Not on a shelf
+- **New page: Collection → Not on a shelf.** Every book that's been scanned in but isn't on a shelf or in a cabinet,
+  in one list — newest first, **split into a section for each genre**, with a button per genre at the top
+  (“Fantasy (3)”) to show only that one, a search box, and *Added today / this week*.
+- **Put them away from there:** each book has a button for the shelf its genre goes on and the cabinet for it
+  (“Put on Shelf 1”, “Put in Cabinet 1”). Or tick books — or a whole genre with **Tick all Fantasy** — choose a shelf
+  or cabinet, and **Put the ticked books there**. Books leave the list as they're put away.
+- *Shelves & locations* shows how many books aren't on a shelf, with a link; Quick add → Sort a donation links to it.
+
 ## 0.37.2 — Sort a donation into cabinets
 - **Quick add → Sort a donation → “Sort into: Shelves / Cabinets”.** With **Cabinets**, every scanned book shows its
   genre and **Put it in Cabinet 1**: the cabinet with its genre ticked, else a cabinet with no genres ticked (such as a

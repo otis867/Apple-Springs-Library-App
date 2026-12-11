@@ -243,3 +243,27 @@ export function bookPlacement(db: DB, editionId: number, opts: { into?: 'shelves
   const goes = open ? { id: open.id, name: open.name, storage: false, why: null } : storage ? { ...storage, storage: true, why } : null;
   return { genre: genres[0] ?? null, genres, shelves, goes, into: cabinetsOnly ? 'cabinets' as const : 'shelves' as const };
 }
+
+/**
+ * Every copy in the library that isn't on a shelf or in a cabinet (withdrawn copies and archived books left out),
+ * newest first, with where it would go: a shelf for its genre (cabinet if full), and a cabinet for it.
+ */
+export function unshelvedCopies(db: DB) {
+  const rows = db.prepare(`SELECT c.copy_code, c.status, c.edition_id, c.created_at, e.title, e.authors, e.isbn, g.name genre
+      FROM copies c JOIN editions e ON e.id = c.edition_id AND e.erased = 0 AND e.is_archived = 0 LEFT JOIN genres g ON g.id = e.primary_genre_id
+      WHERE c.shelf_id IS NULL AND c.status <> 'withdrawn'
+      ORDER BY c.created_at DESC, length(c.copy_code) DESC, c.copy_code DESC LIMIT 2000`).all() as any[];
+  const seen = new Map<number, { shelf: ReturnType<typeof bookPlacement>['goes']; cabinet: ReturnType<typeof bookPlacement>['goes']; genre: string | null }>();
+  const where = (id: number) => {
+    let w = seen.get(id);
+    if (!w) {
+      const onShelf = bookPlacement(db, id), inCabinet = bookPlacement(db, id, { into: 'cabinets' });
+      w = { shelf: onShelf.goes, cabinet: inCabinet.goes, genre: onShelf.genre };
+      seen.set(id, w);
+    }
+    return w;
+  };
+  const copies = rows.map(r => { const w = where(r.edition_id); return { ...r, genre: r.genre ?? w.genre, goes: w.shelf, cabinet: w.cabinet }; });
+  return { copies, total: (db.prepare(`SELECT COUNT(*) n FROM copies c JOIN editions e ON e.id = c.edition_id AND e.erased = 0 AND e.is_archived = 0
+      WHERE c.shelf_id IS NULL AND c.status <> 'withdrawn'`).get() as any).n as number };
+}
